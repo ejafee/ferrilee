@@ -36,6 +36,14 @@
         "src/Filee.App/Services/WindowService.cs",
         "tests/Filee.App.Tests/DeferredToastTests.cs"
       ]
+    },
+    {
+      "file": "patches/0003-managed-rolling-apng.patch",
+      "sha256": "131e0103fbf5f7de80d45bcb9de3f68db4b3ae71d9a615527fb894c1c987ba5f",
+      "status": "include",
+      "paths": [
+        "src/Filee.Engines/Magick/Apng.cs"
+      ]
     }
   ]
 }
