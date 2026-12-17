@@ -4,9 +4,9 @@ Portable file conversion for **Windows x64**, based on [Filee 2.6.0](https://git
 
 ## Download
 
-**v0.2.0-preview.1** · [Windows x64 CI download](https://github.com/ejafee/ferrilee/actions/runs/50004778236/artifacts/17096131418) · [GitHub Releases](https://github.com/ejafee/ferrilee/releases)
+**v0.2.0-preview.1** · [Download the Windows x64 ZIP](https://github.com/ejafee/ferrilee/releases/download/v0.2.0-preview.1/Ferrilee-Windows-x64-unsigned.zip) · [Release notes](https://github.com/ejafee/ferrilee/releases/tag/v0.2.0-preview.1)
 
-Sign in to GitHub while the repository is private. The CI download expires **18 Dec 2026, 4:32 pm Malaysia time**. It contains `Ferrilee-Windows-x64-unsigned.zip`; extract this inner ZIP to get the app. Use the app ZIP, not **Code → Download ZIP**. This is an unsigned portable preview, separate from official Filee releases.
+Sign in to GitHub while the repository is private. Use the app ZIP, not **Code → Download ZIP**. This is an unsigned portable preview, separate from official Filee releases.
 
 ```powershell
 Get-FileHash .\Ferrilee-Windows-x64-unsigned.zip -Algorithm SHA256
