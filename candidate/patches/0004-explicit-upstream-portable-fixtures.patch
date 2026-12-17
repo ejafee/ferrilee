@@ -1,0 +1,98 @@
+diff --git a/tests/Filee.Core.Tests/PortableModeTests.cs b/tests/Filee.Core.Tests/PortableModeTests.cs
+index 13b9158..203ecd1 100644
+--- a/tests/Filee.Core.Tests/PortableModeTests.cs
++++ b/tests/Filee.Core.Tests/PortableModeTests.cs
+@@ -34,8 +34,8 @@ public sealed class PortableModeTests : IDisposable
+     [Fact]
+     public void An_unmarked_copy_keeps_its_existing_behavior()
+     {
+-        Assert.Null(PortableMode.Resolve(_root, null));
+-        Assert.Null(PortableMode.Initialize(_root));
++        Assert.Null(PortableMode.Resolve(_root, null, candidate: false));
++        Assert.Null(PortableMode.Initialize(_root, candidate: false));
+         Assert.False(PortableMode.IsEnabled);
+         Assert.Null(Environment.GetEnvironmentVariable(UserDataStore.DirectoryVariable));
+         Assert.False(Directory.Exists(Path.Combine(_root, "data")));
+@@ -45,7 +45,7 @@ public sealed class PortableModeTests : IDisposable
+     public void A_marker_selects_data_beside_the_application_and_cleans_its_probe()
+     {
+         Mark();
+-        using var portable = PortableMode.Initialize(_root);
++        using var portable = PortableMode.Initialize(_root, candidate: false);
+         Assert.True(PortableMode.IsEnabled);
+         Assert.Equal(Path.Combine(_root, "data"), UserDataStore.DefaultDirectory);
+         Assert.Empty(Directory.GetFiles(UserDataStore.DefaultDirectory));
+@@ -57,7 +57,7 @@ public sealed class PortableModeTests : IDisposable
+         Mark();
+         var chosen = Path.Combine(_root, "chosen");
+         Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, chosen);
+-        using var portable = PortableMode.Initialize(_root);
++        using var portable = PortableMode.Initialize(_root, candidate: false);
+         Assert.Equal(chosen, PortableMode.DataDirectory);
+         Assert.False(Directory.Exists(Path.Combine(_root, "data")));
+     }
+@@ -66,16 +66,16 @@ public sealed class PortableModeTests : IDisposable
+     public void A_mac_bundle_uses_the_marker_and_data_outside_its_signed_contents()
+     {
+         var executable = Directory.CreateDirectory(Path.Combine(_root, "Filee.app", "Contents", "MacOS")).FullName;
+-        Assert.Null(PortableMode.Resolve(executable, null));
++        Assert.Null(PortableMode.Resolve(executable, null, candidate: false));
+         Mark();
+-        Assert.Equal(Path.Combine(_root, "data"), PortableMode.Resolve(executable, null));
++        Assert.Equal(Path.Combine(_root, "data"), PortableMode.Resolve(executable, null, candidate: false));
+     }
+ 
+     [Fact]
+     public void A_directory_named_like_the_marker_does_not_enable_portable_mode()
+     {
+         Directory.CreateDirectory(Path.Combine(_root, PortableMode.MarkerName));
+-        Assert.Null(PortableMode.Resolve(_root, null));
++        Assert.Null(PortableMode.Resolve(_root, null, candidate: false));
+     }
+ 
+     [Fact]
+@@ -84,7 +84,7 @@ public sealed class PortableModeTests : IDisposable
+         Mark();
+         var data = Path.Combine(_root, "data");
+         File.WriteAllText(data, "blocks directory creation");
+-        var error = Assert.Throws<PortableStorageException>(() => PortableMode.Initialize(_root));
++        var error = Assert.Throws<PortableStorageException>(() => PortableMode.Initialize(_root, candidate: false));
+         Assert.Equal(data, error.DataDirectory);
+         Assert.IsAssignableFrom<IOException>(error.InnerException);
+         Assert.False(PortableMode.IsEnabled);
+@@ -98,7 +98,7 @@ public sealed class PortableModeTests : IDisposable
+     public void Fresh_and_existing_settings_cannot_enable_system_integration(bool existing)
+     {
+         Mark();
+-        using var portable = PortableMode.Initialize(_root);
++        using var portable = PortableMode.Initialize(_root, candidate: false);
+         if (existing)
+             File.WriteAllText(Path.Combine(UserDataStore.DefaultDirectory, "settings.json"),
+                 "{\"startWithSystem\":true,\"contextMenuEnabled\":true}");
+@@ -134,7 +134,7 @@ public sealed class PortableModeTests : IDisposable
+     public void A_moved_copy_keeps_its_settings_in_the_moved_data_folder()
+     {
+         var first = Mark(Path.Combine(_root, "first"));
+-        using (PortableMode.Initialize(first))
++        using (PortableMode.Initialize(first, candidate: false))
+         {
+             var store = new UserDataStore(UserDataStore.DefaultDirectory);
+             store.Load();
+@@ -143,7 +143,7 @@ public sealed class PortableModeTests : IDisposable
+         }
+         var moved = Path.Combine(_root, "moved");
+         Directory.Move(first, moved);
+-        using (PortableMode.Initialize(moved))
++        using (PortableMode.Initialize(moved, candidate: false))
+         {
+             var store = new UserDataStore(UserDataStore.DefaultDirectory);
+             store.Load();
+@@ -160,7 +160,7 @@ public sealed class PortableModeTests : IDisposable
+         string[] keys = ["TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"];
+         var before = keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
+         var temporary = Path.GetTempPath();
+-        using (PortableMode.Initialize(_root))
++        using (PortableMode.Initialize(_root, candidate: false))
+         {
+             Assert.Equal(temporary, Path.GetTempPath());
+             foreach (var key in keys)

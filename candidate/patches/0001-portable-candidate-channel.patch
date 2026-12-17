@@ -1,0 +1,706 @@
+diff --git a/Directory.Build.props b/Directory.Build.props
+index 87ca10c..223c9c8 100644
+--- a/Directory.Build.props
++++ b/Directory.Build.props
+@@ -15,7 +15,9 @@
+     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+ 
+     <Version>2.6.0</Version>
+-    <Product>Filee</Product>
++    <FerrileeCandidate Condition="'$(FerrileeCandidate)' == ''">false</FerrileeCandidate>
++    <Product Condition="'$(FerrileeCandidate)' != 'true'">Filee</Product>
++    <Product Condition="'$(FerrileeCandidate)' == 'true'">Ferrilee candidate (based on Filee)</Product>
+     <Authors>Filee contributors</Authors>
+     <Copyright>Copyright (c) Filee contributors</Copyright>
+ 
+diff --git a/docs/FERRILEE-CANDIDATE.md b/docs/FERRILEE-CANDIDATE.md
+new file mode 100644
+index 0000000..b727063
+--- /dev/null
++++ b/docs/FERRILEE-CANDIDATE.md
+@@ -0,0 +1,56 @@
++# Ferrilee private portable candidate
++
++This candidate derives from Filee v2.6.0 and retains its original MIT
++attribution, notices, preset and engine manifests. It is not an official Filee
++release and does not use Filee's signing or app updater. This source checkout
++is separate from the earlier Ferrilee Rust prototype; do not overwrite that
++repository's existing download.
++
++## Build identity and update channel
++
++- Compile the app and CLI using `-p:FerrileeCandidate=true`. **Do not** set
++  `FileeRelease=true` or run the official installer/release scripts. MSBuild
++  rejects the conflicting flags. The ordinary and official Filee build modes
++  remain unchanged.
++- About identifies Ferrilee and its upstream version. **Open Ferrilee
++  downloads** opens the [private project](https://github.com/ejafee/ferrilee) in
++  your browser, where you may be asked to sign in. The app neither reads
++  credentials nor contacts that repo automatically. App update checks,
++  installer/swap entry points, and residue cleanup are disabled. Existing
++  conversion-engine checks, versions, download validation, and manual engine
++  management are separate and remain available.
++- Extract the Windows x64 build to a separate writable folder. The candidate
++  keeps its own `ferrilee-data/` there even without the portable marker; an
++  unwritable or linked selected data folder stops startup instead of falling
++  back to Filee settings. The upstream names `Filee.exe` and `filee-cli.exe`
++  keep the workflow unchanged. Choose **Start fresh** in the import prompt
++  for a clean comparison, or use an isolated `FILEE_DATA_DIR`. The candidate
++  rejects overrides pointed at the known installed or adjacent Filee profile.
++  For newer test builds, extract a new folder and use a separate data copy,
++  not an overlay of installed or running files.
++- This candidate does not build Setup, install a login item or register an
++  Explorer context-menu package. These are not enabled by Filee's marked
++  portable build either. Portable hotkeys, Explorer drag, conversion, and
++  optional engines are still intended to work and must pass native tests.
++  The installer/discoverability and upstream app-update features are **not**
++  verified for Ferrilee; a separate identity is required before building a
++  co-installable installer.
++
++## Verify changes
++
++On a development machine with approved .NET and dependency access:
++
++```powershell
++dotnet test tests/Filee.App.Tests/Filee.App.Tests.csproj -c Release --filter 'FullyQualifiedName~FerrileeCandidateUpdatesTests|FullyQualifiedName~UpdateService'
++dotnet test tests/Filee.App.Tests/Filee.App.Tests.csproj -c Release -p:FerrileeCandidate=true --filter 'FullyQualifiedName~FerrileeCandidateUpdatesTests'
++dotnet test tests/Filee.Core.Tests/Filee.Core.Tests.csproj -c Release --filter 'FullyQualifiedName~PortableTests|FullyQualifiedName~PortableModeTests'
++dotnet test tests/Filee.Core.Tests/Filee.Core.Tests.csproj -c Release -p:FerrileeCandidate=true --filter 'FullyQualifiedName~FerrileeCandidatePortableTests'
++dotnet msbuild src/Filee.App/Filee.App.csproj -nologo -p:FerrileeCandidate=true -getProperty:Product,Version,FerrileeCandidate,FileeRelease -getItem:AssemblyAttribute
++```
++
++The first run tests the old updater path plus no-network candidate behavior;
++the second additionally checks the actual candidate assembly and its lack of
++official updater pins. When benchmarking identical workflows, use equivalent
++settings and record this channel difference: disable application update
++polling in the official baseline, rather than counting a network request
++that Ferrilee intentionally never makes as a conversion speedup.
+diff --git a/src/Filee.App/Assets/i18n/en.json b/src/Filee.App/Assets/i18n/en.json
+index 223a970..e2422a1 100644
+--- a/src/Filee.App/Assets/i18n/en.json
++++ b/src/Filee.App/Assets/i18n/en.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "About",
+   "about.updates": "Updates",
++  "about.ferrilee_candidate": "Private candidate based on Filee v{0}.",
++  "about.ferrilee_manual_updates": "This candidate does not update itself from Filee. Sign in to the private Ferrilee repository for checked builds. Conversion engines are managed separately under Engines.",
++  "about.ferrilee_open_downloads": "Open Ferrilee downloads",
++  "about.ferrilee_engine_notices": "Notify about engine updates",
+   "common.search": "Search",
+   "common.retry": "Retry",
+   "about.version": "Version {0}",
+diff --git a/src/Filee.App/Filee.App.csproj b/src/Filee.App/Filee.App.csproj
+index 95362fb..7e2454a 100644
+--- a/src/Filee.App/Filee.App.csproj
++++ b/src/Filee.App/Filee.App.csproj
+@@ -69,6 +69,11 @@
+       <_Parameter1>RepositoryUrl</_Parameter1>
+       <_Parameter2>$(FileeRepositoryUrl)</_Parameter2>
+     </AssemblyAttribute>
++    <!-- The portable Ferrilee candidate has its own manual distribution channel, not upstream trusted updates. -->
++    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(FerrileeCandidate)' == 'true'">
++      <_Parameter1>FerrileeCandidate</_Parameter1>
++      <_Parameter2>true</_Parameter2>
++    </AssemblyAttribute>
+     <!-- Published builds (installer, portable zip) set -p:FileeRelease=true: only they register Explorer and startup
+          entries (UpdateService.IsReleaseBuild), so running from source leaves the user's system alone. -->
+     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(FileeRelease)' == 'true'">
+@@ -79,7 +84,7 @@
+ 
+   <!-- How official builds check updates (Directory.Build.props): the update key and the expected publisher. Running
+        from source and the tests keep to today's checks. -->
+-  <ItemGroup Condition="'$(FileeRelease)' == 'true'">
++  <ItemGroup Condition="'$(FileeRelease)' == 'true' And '$(FerrileeCandidate)' != 'true'">
+     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(FileeUpdatePublicKey)' != ''">
+       <_Parameter1>FileeUpdatePublicKey</_Parameter1>
+       <_Parameter2>$(FileeUpdatePublicKey)</_Parameter2>
+@@ -98,6 +103,11 @@
+     </AssemblyAttribute>
+   </ItemGroup>
+ 
++  <Target Name="RejectOfficialFerrileeBuild" BeforeTargets="PrepareForBuild;GenerateAssemblyInfo;CoreCompile"
++          Condition="'$(FerrileeCandidate)' == 'true' And '$(FileeRelease)' == 'true'">
++    <Error Text="FerrileeCandidate and FileeRelease are mutually exclusive. The Ferrilee portable candidate uses manual distribution and cannot carry official Filee signing or update identity." />
++  </Target>
++
+   <!-- A subject alone is only text: an expected publisher needs the certificate authority that issued it. -->
+   <Target Name="FileeCheckExpectedPublisher" BeforeTargets="CoreCompile"
+           Condition="'$(FileeRelease)' == 'true' And '$(FileeExpectedPublisher)' != '' And '$(FileeExpectedIssuer)' == ''">
+diff --git a/src/Filee.App/Program.cs b/src/Filee.App/Program.cs
+index b42e926..5f770b1 100644
+--- a/src/Filee.App/Program.cs
++++ b/src/Filee.App/Program.cs
+@@ -52,6 +52,12 @@ public static int Main(string[] args)
+         Filee.Engines.Translation.AiServer.ReadApiKey();
+         if (args.Length > 0 && args[0] == "--update-swap")
+         {
++            if (UpdateService.IsFerrileeCandidate)
++            {
++                Console.Error.WriteLine("Ferrilee candidate does not apply Filee updates. See " +
++                    UpdateService.FerrileeDownloadsUrl + " for manual downloads.");
++                return 1;
++            }
+             if (!CommandLine.TryParseUpdateSwap(args, out var swapOptions))
+             {
+                 PortableUpdateHelper.LogAborted(
+@@ -74,6 +80,11 @@ public static int Main(string[] args)
+         // ImageMagick reads its policy once, at its first use; the app also calls it directly (crop, previews).
+         Filee.Engines.Magick.MagickSecurity.Initialize();
+         Options = CommandLine.Parse(args);
++        if (UpdateService.IsFerrileeCandidate && Options.UninstallCleanup)
++        {
++            Console.Error.WriteLine("Ferrilee candidate is portable. Close it and remove its extracted folder manually if needed.");
++            return 1;
++        }
+         PreloadedStore = null;
+         Log = StartupDiagnostics.CreateEarlyLogger(Path.Combine(UserDataStore.DefaultDirectory, "logs"), out var earlyStoreLogger);
+         StartupDiagnostics.LogUnhandledExceptions(Log);
+@@ -119,6 +130,9 @@ public static int Main(string[] args)
+         }
+ 
+         Log.LogInformation("{Startup}", startup);
++        if (UpdateService.IsFerrileeCandidate)
++            Log.LogInformation("Ferrilee candidate based on Filee {Version}; upstream application updates disabled. " +
++                               "Manual downloads: {Url}", UpdateService.CurrentVersion, UpdateService.FerrileeDownloadsUrl);
+         if (Elevation.ShellCannotReachFilee)
+             Log.LogWarning("Filee runs as administrator ({Elevation}) while Explorer doesn't: Explorer can't drop files on it, " +
+                            "use its menu or have its selection read", Elevation);
+diff --git a/src/Filee.App/Services/UpdateService.cs b/src/Filee.App/Services/UpdateService.cs
+index 6777b6d..5b8ad80 100644
+--- a/src/Filee.App/Services/UpdateService.cs
++++ b/src/Filee.App/Services/UpdateService.cs
+@@ -2,7 +2,7 @@
+ // installed copy "Update" downloads the new installer, checks it against the release's SHA256SUMS file and that the
+ // publisher who signed this copy signed it too (Authenticode), and runs it;
+ // Setup closes Filee, updates it in place (settings are kept) and starts it again. A portable copy, a copy run from
+-// source, or a failed download opens a download page instead. The check works in every build.
++// source, or a failed download opens a download page instead. Ferrilee candidate builds use manual updates.
+ // An official build also carries the public half of Filee's update key: the SHA256SUMS file must then be signed with
+ // it (UpdateSignature), on every platform, and a Windows installer must come from the publisher the build names.
+ // The Windows files are also on Filee's download mirror (dl.filee.sh): a file GitHub doesn't hand out is taken from
+@@ -118,6 +118,20 @@ internal UpdateService(ILogger<UpdateService> log, HttpMessageHandler handler)
+     /// <summary>The website: one big download button, friendlier than the GitHub release page.</summary>
+     public const string WebsiteUrl = "https://filee.sh/";
+ 
++    /// <summary>Private Ferrilee source and download instructions, opened only at the user's request.</summary>
++    public const string FerrileeDownloadsUrl = "https://github.com/ejafee/ferrilee";
++
++    /// <summary>A private portable derivative, never an official Filee update target.</summary>
++    public static bool IsFerrileeCandidate { get; } = BuildValue("FerrileeCandidate") == "true";
++
++    /// <summary>Whether this instance is allowed to contact Filee's app-update service.</summary>
++    public bool AllowsUpstreamUpdates => !IsFerrileeCandidate && !ManualUpdatesForTest;
++
++    internal bool ManualUpdatesForTest { get; init; }
++
++    internal Action<string> OpenBrowser { get; init; } = url =>
++        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
++
+     /// <summary>
+     /// True when this copy was installed by Setup on Windows (uninstall.exe; the Inno Setup installer of 1.x put unins000.exe there),
+     /// by install.sh on Linux (.filee-package marker containing com.filee.app), or as a Filee bundle in a standard macOS Applications folder.
+@@ -132,15 +146,15 @@ internal UpdateService(ILogger<UpdateService> log, HttpMessageHandler handler)
+     /// Installed by Windows Setup or Linux install.sh, and not marked portable. A marked copy is updated manually
+     /// so an installer cannot register it or replace the user's installed copy.
+     /// </summary>
+-    public static bool IsInstalled => !PortableMode.IsEnabled && InstalledCopy;
++    public static bool IsInstalled => !IsFerrileeCandidate && !PortableMode.IsEnabled && InstalledCopy;
+ 
+     /// <summary>
+     /// Whether Filee can update itself in-place: installed Windows (Setup), portable Windows (marked with filee.portable),
+     /// or installed Linux (install.sh).
+     /// </summary>
+-    public static bool CanSelfUpdate =>
+-        (OperatingSystem.IsWindows() && (IsInstalled || PortableMode.IsEnabled))
+-        || (OperatingSystem.IsLinux() && IsLinuxInstalled(AppContext.BaseDirectory));
++    public static bool CanSelfUpdate => !IsFerrileeCandidate &&
++        ((OperatingSystem.IsWindows() && (IsInstalled || PortableMode.IsEnabled))
++         || (OperatingSystem.IsLinux() && IsLinuxInstalled(AppContext.BaseDirectory)));
+ 
+     internal static bool IsInstalledIn(string folder) =>
+         File.Exists(Path.Combine(folder, "uninstall.exe")) || File.Exists(Path.Combine(folder, "unins000.exe"));
+@@ -335,7 +349,7 @@ private static string DefaultTargetPlatform()
+     /// false when running from source. Keeps development builds out of the registry.
+     /// </summary>
+     public static bool IsReleaseBuild =>
+-        typeof(UpdateService).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
++        !IsFerrileeCandidate && typeof(UpdateService).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+             .Any(a => a.Key == "FileeRelease" && a.Value == "true");
+ 
+     /// <summary>A value the build put into the assembly (AssemblyMetadata, Filee.App.csproj), or null when empty.</summary>
+@@ -346,6 +360,8 @@ private static string DefaultTargetPlatform()
+     /// <summary>Checks the latest release now. Returns the newer version, or null when up to date or offline.</summary>
+     public async Task<string?> CheckAsync(CancellationToken cancellationToken = default)
+     {
++        if (!AllowsUpstreamUpdates)
++            return null;
+         await RefreshAsync(announce: true, cancellationToken);
+         return LatestVersion;
+     }
+@@ -357,6 +373,8 @@ private static string DefaultTargetPlatform()
+     /// </summary>
+     internal async Task<bool> RefreshAsync(bool announce, CancellationToken cancellationToken = default)
+     {
++        if (!AllowsUpstreamUpdates)
++            return false;
+         try
+         {
+             var api = RepositoryUrl.TrimEnd('/').Replace("https://github.com/", "https://api.github.com/repos/", StringComparison.OrdinalIgnoreCase)
+@@ -448,7 +466,7 @@ private static bool IsTrue(JsonElement release, string flag) =>
+     /// <summary>Checks shortly after start and then every few hours while <paramref name="enabled"/> says so.</summary>
+     public void StartPeriodicChecks(Func<bool> enabled, TimeSpan firstDelay)
+     {
+-        if (_timer is not null)
++        if (!AllowsUpstreamUpdates || _timer is not null)
+             return;
+         _timer = new DispatcherTimer { Interval = firstDelay };
+         _timer.Tick += async (_, _) =>
+@@ -468,7 +486,7 @@ public async Task UpdateAsync()
+     {
+         if (IsBusy)
+             return;
+-        if (!InstallsItself)
++        if (!AllowsUpstreamUpdates || !InstallsItself)
+         {
+             OpenDownloadPage();
+             return;
+@@ -718,6 +736,8 @@ public async Task UpdateAsync()
+     internal async Task<string> DownloadInstallerAsync(string folder, IProgress<int>? progress,
+         CancellationToken cancellationToken = default)
+     {
++        if (!AllowsUpstreamUpdates)
++            throw new InvalidOperationException("Ferrilee candidate updates are manual; use the private repository download.");
+         var installer = _installer ?? throw new InvalidOperationException("No installer in the latest release");
+         var checksums = _checksums ?? throw new InvalidOperationException("No checksum file in the latest release");
+         _mirrorFirst = false;
+@@ -949,10 +969,10 @@ private async Task<byte[]> GetBytesAsync(string url, CancellationToken cancellat
+     /// <summary>Opens a download page: the website for installed copies, the release page (portable zip) otherwise.</summary>
+     public void OpenDownloadPage()
+     {
+-        var url = IsInstalled ? WebsiteUrl : LatestReleaseUrl;
++        var url = !AllowsUpstreamUpdates ? FerrileeDownloadsUrl : IsInstalled ? WebsiteUrl : LatestReleaseUrl;
+         try
+         {
+-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
++            OpenBrowser(url);
+         }
+         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+         {
+@@ -984,6 +1004,8 @@ private void Fail(string stage, Exception ex)
+     /// </summary>
+     public bool CheckPendingFailure(string? dataDir = null)
+     {
++        if (!AllowsUpstreamUpdates)
++            return false;
+         var markerPath = FailureMarkerPathOverride ?? Path.Combine(dataDir ?? UserDataStore.DefaultDirectory, ".update-failed");
+         if (!File.Exists(markerPath))
+             return false;
+@@ -1684,6 +1706,8 @@ internal static bool TryParseWorkspaceName(string name, out int pid)
+     /// </summary>
+     public static void DeleteStaleWorkspaces(string? root = null, TimeSpan? age = null, ILogger? log = null)
+     {
++        if (IsFerrileeCandidate)
++            return;
+         // Linux and macOS workspaces live under Filee's own data folder. Elsewhere the default root is the shared
+         // temp folder, where other programs' folders live.
+         if (root is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+@@ -1754,7 +1778,7 @@ internal static bool TryParseBackupDirectoryName(string name, out int pid)
+     /// </summary>
+     public static void CleanupPortableUpdateArtifacts(string? installDir = null, string? workspaceRoot = null, ILogger? log = null)
+     {
+-        if (installDir is null && workspaceRoot is null && !OperatingSystem.IsWindows())
++        if (IsFerrileeCandidate || (installDir is null && workspaceRoot is null && !OperatingSystem.IsWindows()))
+             return;
+ 
+         var targetInstallDir = installDir ?? AppContext.BaseDirectory;
+diff --git a/src/Filee.App/ViewModels/Pages/AboutPageViewModel.cs b/src/Filee.App/ViewModels/Pages/AboutPageViewModel.cs
+index 9cdbe9f..cc2c293 100644
+--- a/src/Filee.App/ViewModels/Pages/AboutPageViewModel.cs
++++ b/src/Filee.App/ViewModels/Pages/AboutPageViewModel.cs
+@@ -38,6 +38,18 @@ public AboutPageViewModel(ILocalizer loc, UserDataStore store, UpdateService upd
+ 
+     public string RepositoryUrl { get; } = UpdateService.RepositoryUrl;
+ 
++    public bool ShowUpstreamUpdates => _updates.AllowsUpstreamUpdates;
++    public bool ShowCandidateDownloads => !ShowUpstreamUpdates;
++    public string ProductName => ShowCandidateDownloads ? "Ferrilee" : "Filee";
++    public string CandidateProvenance => _loc.Format("about.ferrilee_candidate", UpdateService.CurrentVersion);
++
++    [RelayCommand]
++    private void OpenCandidateDownloads()
++    {
++        if (ShowCandidateDownloads)
++            _updates.OpenDownloadPage();
++    }
++
+     /// <summary>"What's new in Filee 2.0": the slides of the newest version up to this one; null when there are none.</summary>
+     public string? WhatsNewText { get; }
+ 
+@@ -76,6 +88,8 @@ private void OnUpdatesChanged(object? sender, System.ComponentModel.PropertyChan
+     [RelayCommand]
+     private async Task CheckNow()
+     {
++        if (!ShowUpstreamUpdates)
++            return;
+         // With "Reduce animations" on there is no arrow turning, so there is nothing to hold the result back for.
+         var minimumSpin = Task.Delay(Motion.Enabled ? MinimumCheckTime : TimeSpan.Zero);
+         var newer = await _updates.CheckAsync();
+diff --git a/src/Filee.App/Views/Pages/AboutPage.axaml b/src/Filee.App/Views/Pages/AboutPage.axaml
+index 9ad706b..3eaf6f0 100644
+--- a/src/Filee.App/Views/Pages/AboutPage.axaml
++++ b/src/Filee.App/Views/Pages/AboutPage.axaml
+@@ -78,7 +78,7 @@
+           <Image Source="avares://Filee/Assets/Icons/filee.png" Width="72" Height="72" VerticalAlignment="Center" />
+           <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+             <StackPanel Orientation="Horizontal" Spacing="10">
+-              <TextBlock Text="Filee" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
++              <TextBlock Text="{Binding ProductName}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center" />
+               <!-- The version as a small pill, tinted with the accent (it follows the accent the user picked). The text colour
+                    is set in the code-behind: the accent itself on dark, the deeper accent on light. -->
+               <Border Classes="badge" Padding="10,3" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center"
+@@ -87,6 +87,8 @@
+                            Foreground="{DynamicResource AccentBrush}" />
+               </Border>
+             </StackPanel>
++            <TextBlock Classes="muted" Text="{Binding CandidateProvenance}" TextWrapping="Wrap"
++                       IsVisible="{Binding ShowCandidateDownloads}" />
+             <TextBlock Classes="muted" Text="{DynamicResource about.license}" TextWrapping="Wrap" />
+             <Button Classes="ghost" Padding="0" Click="OnOpenRepository" Margin="0,4,0,0">
+               <StackPanel Orientation="Horizontal" Spacing="6">
+@@ -107,8 +109,9 @@
+       <Border Classes="card update-card">
+         <StackPanel Spacing="12">
+           <TextBlock Classes="h2" Text="{DynamicResource about.updates}" />
+-          <ToggleSwitch Content="{DynamicResource general.check_updates}" IsChecked="{Binding CheckForUpdates}" />
+-          <WrapPanel>
++          <ToggleSwitch Content="{DynamicResource general.check_updates}" IsChecked="{Binding CheckForUpdates}"
++                        IsVisible="{Binding ShowUpstreamUpdates}" />
++          <WrapPanel IsVisible="{Binding ShowUpstreamUpdates}">
+             <Button Command="{Binding CheckNowCommand}" Margin="0,0,10,0">
+               <StackPanel Orientation="Horizontal" Spacing="6">
+                 <!-- Turns while the check runs (Spin.IsActive follows CheckNowCommand.IsRunning; the code is in Controls/Spin.cs). -->
+@@ -125,6 +128,12 @@
+             </Button>
+             <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding UpdateStatus}" />
+           </WrapPanel>
++          <StackPanel Spacing="8" IsVisible="{Binding ShowCandidateDownloads}">
++            <TextBlock Classes="muted" Text="{DynamicResource about.ferrilee_manual_updates}" TextWrapping="Wrap" />
++            <Button Command="{Binding OpenCandidateDownloadsCommand}"
++                    Content="{DynamicResource about.ferrilee_open_downloads}" HorizontalAlignment="Left" />
++            <ToggleSwitch Content="{DynamicResource about.ferrilee_engine_notices}" IsChecked="{Binding CheckForUpdates}" />
++          </StackPanel>
+         </StackPanel>
+       </Border>
+     </Grid>
+diff --git a/src/Filee.Core/Filee.Core.csproj b/src/Filee.Core/Filee.Core.csproj
+index c4e5998..647dbc1 100644
+--- a/src/Filee.Core/Filee.Core.csproj
++++ b/src/Filee.Core/Filee.Core.csproj
+@@ -4,6 +4,9 @@
+   This project must not reference Avalonia or any OS-specific API.
+ -->
+ <Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup Condition="'$(FerrileeCandidate)' == 'true'">
++    <DefineConstants>$(DefineConstants);FERRILEE_CANDIDATE</DefineConstants>
++  </PropertyGroup>
+   <PropertyGroup>
+     <RootNamespace>Filee.Core</RootNamespace>
+   </PropertyGroup>
+diff --git a/src/Filee.Core/Settings/PortableMode.cs b/src/Filee.Core/Settings/PortableMode.cs
+index 4de4f75..9175efa 100644
+--- a/src/Filee.Core/Settings/PortableMode.cs
++++ b/src/Filee.Core/Settings/PortableMode.cs
+@@ -2,12 +2,21 @@
+ 
+ namespace Filee.Core.Settings;
+ 
+-/// <summary>Portable storage enabled by a filee.portable marker next to the application.</summary>
++/// <summary>Portable storage enabled by a filee.portable marker, or always for a Ferrilee candidate.</summary>
+ public static class PortableMode
+ {
+     /// <summary>The marker shipped or created beside Filee.</summary>
+     public const string MarkerName = "filee.portable";
+ 
++    /// <summary>The candidate never falls back to the installed Filee profile or an adjacent Filee data folder.</summary>
++    internal const string CandidateDataFolder = "ferrilee-data";
++
++#if FERRILEE_CANDIDATE
++    internal const bool IsFerrileeCandidate = true;
++#else
++    internal const bool IsFerrileeCandidate = false;
++#endif
++
+     /// <summary>The selected portable data directory, or null in an ordinary installation.</summary>
+     public static string? DataDirectory { get; private set; }
+ 
+@@ -16,12 +25,16 @@ public static class PortableMode
+ 
+     /// <summary>
+     /// Selects and checks portable storage before any profile-dependent service initializes. FILEE_DATA_DIR,
+-    /// when explicitly set, retains precedence. Disposing the scope restores the previous data override.
++    /// when explicitly set, retains precedence unless it points at a known upstream profile. Disposing the scope
++    /// restores the previous data override.
+     /// </summary>
+     /// <param name="applicationDirectory">Package location, defaulting to the executable directory.</param>
+-    public static IDisposable? Initialize(string? applicationDirectory = null)
++    public static IDisposable? Initialize(string? applicationDirectory = null) =>
++        Initialize(applicationDirectory ?? AppContext.BaseDirectory, IsFerrileeCandidate);
++
++    internal static IDisposable? Initialize(string applicationDirectory, bool candidate)
+     {
+-        var data = Resolve(applicationDirectory ?? AppContext.BaseDirectory, UserDataStore.OverrideDirectory);
++        var data = Resolve(applicationDirectory, UserDataStore.OverrideDirectory, candidate);
+         if (data is null) return null;
+         var previousData = Environment.GetEnvironmentVariable(UserDataStore.DirectoryVariable);
+         // Set this before probing: even the failure path must never open the installed copy's log or data.
+@@ -29,7 +42,7 @@ public static class PortableMode
+         Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, data);
+         try
+         {
+-            Validate(data);
++            Validate(data, requireUnlinkedDirectory: candidate);
+             return new DataScope(previousData);
+         }
+         catch
+@@ -41,22 +54,42 @@ public static class PortableMode
+     }
+ 
+     /// <summary>Finds a marked package; macOS data stays outside the signed .app bundle.</summary>
+-    internal static string? Resolve(string baseDirectory, string? explicitDirectory)
++    internal static string? Resolve(string baseDirectory, string? explicitDirectory) =>
++        Resolve(baseDirectory, explicitDirectory, IsFerrileeCandidate);
++
++    internal static string? Resolve(string baseDirectory, string? explicitDirectory, bool candidate)
+     {
+         var directory = new DirectoryInfo(Path.GetFullPath(baseDirectory));
+         if (directory.Name == "MacOS" && directory.Parent?.Name == "Contents"
+             && directory.Parent.Parent is { } bundle && bundle.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+             directory = bundle.Parent ?? directory;
+-        return File.Exists(Path.Combine(directory.FullName, MarkerName))
+-            ? UserDataStore.DirectoryFrom(explicitDirectory) ?? Path.Combine(directory.FullName, "data")
+-            : null;
++        if (!candidate && !File.Exists(Path.Combine(directory.FullName, MarkerName)))
++            return null;
++        var chosen = UserDataStore.DirectoryFrom(explicitDirectory);
++        if (candidate && chosen is not null)
++        {
++            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
++            var installedFilee = Path.GetFullPath(Path.Combine(
++                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Filee"));
++            var adjacentFilee = Path.Combine(directory.FullName, "data");
++            if (chosen.Equals(installedFilee, comparison) || chosen.Equals(adjacentFilee, comparison))
++                throw new PortableStorageException(chosen,
++                    new IOException("Ferrilee requires a data folder separate from Filee."));
++        }
++        return chosen ?? Path.Combine(directory.FullName, candidate ? CandidateDataFolder : "data");
+     }
+ 
+     /// <summary>Checks creation, writing and deletion needed for atomic settings saves.</summary>
+-    internal static void Validate(string directory)
++    internal static void Validate(string directory, bool requireUnlinkedDirectory = false)
+     {
+         try
+         {
++            if (requireUnlinkedDirectory)
++            {
++                var target = new DirectoryInfo(directory);
++                if (target.LinkTarget is not null || (target.Exists && target.Attributes.HasFlag(FileAttributes.ReparsePoint)))
++                    throw new IOException("Ferrilee requires a data folder that is not a symbolic link or junction.");
++            }
+             System.IO.Directory.CreateDirectory(directory);
+             using var probe = new FileStream(Path.Combine(directory, ".filee-write-" + Guid.NewGuid().ToString("N")),
+                 FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+diff --git a/tests/Filee.App.Tests/FerrileeCandidateUpdatesTests.cs b/tests/Filee.App.Tests/FerrileeCandidateUpdatesTests.cs
+new file mode 100644
+index 0000000..220de72
+--- /dev/null
++++ b/tests/Filee.App.Tests/FerrileeCandidateUpdatesTests.cs
+@@ -0,0 +1,97 @@
++using System.Net;
++using System.Reflection;
++using Filee.App.Services;
++using Microsoft.Extensions.Logging.Abstractions;
++
++namespace Filee.App.Tests;
++
++public class FerrileeCandidateUpdatesTests
++{
++    [Fact]
++    public async Task Manual_channel_never_fetches_or_applies_upstream_app_updates()
++    {
++        var network = new RejectNetwork();
++        var opened = new List<string>();
++        var updates = new UpdateService(NullLogger<UpdateService>.Instance, network)
++        {
++            ManualUpdatesForTest = true,
++            InstallsItself = true,
++            TargetPlatform = "win-portable",
++            OpenBrowser = opened.Add,
++            StartProcess = _ => throw new InvalidOperationException("A candidate started an installer."),
++        };
++        updates.UseRelease(
++            new UpdateService.ReleaseFile("Filee-9.9.9-win-Portable.zip", "https://upstream.invalid/file.zip", 25),
++            new UpdateService.ReleaseFile("Filee-9.9.9-SHA256SUMS.txt", "https://upstream.invalid/SHA256SUMS.txt", 25));
++        var work = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
++
++        Assert.False(updates.AllowsUpstreamUpdates);
++        Assert.Null(await updates.CheckAsync(TestContext.Current.CancellationToken));
++        Assert.False(await updates.RefreshAsync(announce: true, TestContext.Current.CancellationToken));
++        Assert.Empty(opened);
++        var error = await Assert.ThrowsAsync<InvalidOperationException>(
++            () => updates.DownloadInstallerAsync(work, null, TestContext.Current.CancellationToken));
++        Assert.Contains("manual", error.Message);
++        Assert.False(Directory.Exists(work));
++
++        await updates.UpdateAsync(); // Only an explicit user action can open the manual download route.
++        Assert.Equal(["https://github.com/ejafee/ferrilee"], opened);
++        Assert.Equal(UpdateStep.Idle, updates.Step);
++        Assert.Equal(0, network.Requests);
++    }
++
++    [Fact]
++    public void Manual_channel_leaves_pending_update_markers_alone()
++    {
++        var work = Directory.CreateTempSubdirectory("ferrilee-manual-");
++        try
++        {
++            var marker = Path.Combine(work.FullName, ".update-failed");
++            File.WriteAllText(marker, "existing marker");
++            var updates = new UpdateService(NullLogger<UpdateService>.Instance, new RejectNetwork())
++            {
++                ManualUpdatesForTest = true,
++                FailureMarkerPathOverride = marker,
++            };
++            Assert.False(updates.CheckPendingFailure());
++            Assert.Equal("existing marker", File.ReadAllText(marker));
++        }
++        finally
++        {
++            work.Delete(recursive: true);
++        }
++    }
++
++    [Fact]
++    public void Candidate_assembly_does_not_claim_official_update_identity()
++    {
++        var assembly = typeof(UpdateService).Assembly;
++        var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToArray();
++        var stamped = metadata.Any(
++            a => a.Key == "FerrileeCandidate" && a.Value == "true");
++        Assert.Equal(stamped, UpdateService.IsFerrileeCandidate);
++        if (!stamped)
++            return; // The same suite also runs for unchanged ordinary/official builds.
++
++        Assert.Contains("Ferrilee", assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product ?? "");
++        Assert.DoesNotContain(metadata,
++            a => a.Key is "FileeRelease" or "FileeUpdatePublicKey" or "FileeExpectedPublisher"
++                or "FileeExpectedIssuer" or "FileeExpectedSignerKeys");
++        Assert.False(UpdateService.IsReleaseBuild);
++        Assert.False(UpdateService.CanSelfUpdate);
++        Assert.False(UpdateService.IsInstalled);
++        Assert.False(new UpdateService(NullLogger<UpdateService>.Instance, new RejectNetwork()).AllowsUpstreamUpdates);
++    }
++
++    private sealed class RejectNetwork : HttpMessageHandler
++    {
++        public int Requests { get; private set; }
++
++        protected override Task<HttpResponseMessage> SendAsync(
++            HttpRequestMessage request, CancellationToken cancellationToken)
++        {
++            Requests++;
++            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
++        }
++    }
++}
+diff --git a/tests/Filee.Core.Tests/FerrileeCandidatePortableTests.cs b/tests/Filee.Core.Tests/FerrileeCandidatePortableTests.cs
+new file mode 100644
+index 0000000..11c9b91
+--- /dev/null
++++ b/tests/Filee.Core.Tests/FerrileeCandidatePortableTests.cs
+@@ -0,0 +1,84 @@
++using Filee.Core.Settings;
++
++namespace Filee.Core.Tests;
++
++[Collection("Portable environment")]
++public sealed class FerrileeCandidatePortableTests : IDisposable
++{
++    private readonly string _root = Directory.CreateTempSubdirectory("ferrilee-portable-").FullName;
++    private readonly string? _before = Environment.GetEnvironmentVariable(UserDataStore.DirectoryVariable);
++
++    public FerrileeCandidatePortableTests() =>
++        Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, null);
++
++    [Theory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public void Candidate_and_baseline_keep_distinct_data_roots(bool marked)
++    {
++        var original = Directory.CreateDirectory(Path.Combine(_root, "data")).FullName;
++        var originalSettings = Path.Combine(original, "settings.json");
++        File.WriteAllText(originalSettings, "{\"language\":\"de\"}");
++        if (marked)
++            File.WriteAllText(Path.Combine(_root, PortableMode.MarkerName), "");
++
++        var candidate = Path.Combine(_root, PortableMode.CandidateDataFolder);
++        Assert.Equal(marked ? original : null, PortableMode.Resolve(_root, null, candidate: false));
++        Assert.Equal(candidate, PortableMode.Resolve(_root, null, candidate: true));
++        using (PortableMode.Initialize(_root, candidate: true))
++        {
++            Assert.True(PortableMode.IsEnabled);
++            Assert.Equal(candidate, UserDataStore.DefaultDirectory);
++            var store = new UserDataStore(candidate);
++            store.Load();
++            store.Settings.StartWithSystem = store.Settings.ContextMenuEnabled = true;
++            store.SaveSettings();
++            store.Load();
++            Assert.False(store.Settings.StartWithSystem);
++            Assert.False(store.Settings.ContextMenuEnabled);
++            Assert.Equal("{\"language\":\"de\"}", File.ReadAllText(originalSettings));
++        }
++        Assert.False(PortableMode.IsEnabled);
++        Assert.Null(Environment.GetEnvironmentVariable(UserDataStore.DirectoryVariable));
++    }
++
++    [Fact]
++    public void Candidate_does_not_reuse_the_adjacent_Filee_profile_or_fall_back_on_error()
++    {
++        var original = Directory.CreateDirectory(Path.Combine(_root, "data")).FullName;
++        Assert.Throws<PortableStorageException>(() => PortableMode.Resolve(_root, original, candidate: true));
++
++        var candidate = Path.Combine(_root, PortableMode.CandidateDataFolder);
++        File.WriteAllText(candidate, "not a writable directory");
++        var error = Assert.Throws<PortableStorageException>(() => PortableMode.Initialize(_root, candidate: true));
++        Assert.Equal(candidate, error.DataDirectory);
++        Assert.False(PortableMode.IsEnabled);
++        Assert.Null(Environment.GetEnvironmentVariable(UserDataStore.DirectoryVariable));
++        Assert.Empty(Directory.GetFiles(original));
++    }
++
++    [Fact]
++    public void Explicit_isolated_path_still_wins_for_the_candidate()
++    {
++        var chosen = Path.Combine(_root, "isolated");
++        Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, chosen);
++        using var scope = PortableMode.Initialize(_root, candidate: true);
++        Assert.Equal(chosen, PortableMode.DataDirectory);
++        Assert.False(Directory.Exists(Path.Combine(_root, PortableMode.CandidateDataFolder)));
++    }
++
++    [Fact]
++    public void Compiled_build_selects_its_own_default_without_the_marker()
++    {
++        using var scope = PortableMode.Initialize(_root);
++        Assert.Equal(PortableMode.IsFerrileeCandidate, PortableMode.IsEnabled);
++        Assert.Equal(PortableMode.IsFerrileeCandidate
++            ? Path.Combine(_root, PortableMode.CandidateDataFolder) : null, PortableMode.DataDirectory);
++    }
++
++    public void Dispose()
++    {
++        Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, _before);
++        Directory.Delete(_root, recursive: true);
++    }
++}

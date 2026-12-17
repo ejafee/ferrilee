@@ -1,0 +1,272 @@
+--- a/src/Filee.Engines/Magick/Apng.cs
++++ b/src/Filee.Engines/Magick/Apng.cs
+@@ -212,121 +212,173 @@
+     }
+ 
+     /// <summary>
+-    /// Writes <paramref name="frames"/> as one APNG. Frames are placed at the top left of a canvas as large as the
+-    /// largest frame. Each frame after the first stores only the rectangle that changed (dispose "none", blend
+-    /// "source"), and a frame identical to the one before only lengthens its delay. Every frame is 8-bit RGB, or RGBA
+-    /// when any frame has transparency, because all frames of an APNG share the header's pixel format.
++    /// Writes <paramref name="frames"/> as one APNG. Retains only the previous and next
++    /// frame's working pixels/clones while looking ahead to merge identical delays.
+     /// </summary>
+-    /// <param name="cancellationToken">Checked before each frame is compared and encoded.</param>
+     public static void Write(IReadOnlyList<IMagickImage<byte>> frames, string path, CancellationToken cancellationToken = default)
+     {
+         if (frames.Count == 0)
+             throw new ArgumentException("No frames to write.", nameof(frames));
+         var width = frames.Max(f => f.Width);
+         var height = frames.Max(f => f.Height);
+-        // Smaller frames are padded with transparency.
+         var alpha = frames.Any(f => f.HasAlpha || f.Width != width || f.Height != height);
+         var format = alpha ? MagickFormat.Png32 : MagickFormat.Png24;
+ 
+-        // Full-canvas pixels of every frame, to find what changed between them.
+-        var pictures = new List<(MagickImage Image, byte[] Pixels, uint DelayNumerator, uint DelayDenominator)>();
++        using var output = new MemoryStream();
++        output.Write(Signature);
++        byte[]? header = null;
++        uint sequence = 0, count = 0;
++        long controlOffset = 0;
++        var control = new byte[8];
++        BinaryPrimitives.WriteUInt32BigEndian(control.AsSpan(4), frames[0].AnimationIterations);
++
++        WriteFrameData? pending = null;
+         try
+         {
+-            foreach (var frame in frames)
++            foreach (var raw in frames)
+             {
+                 cancellationToken.ThrowIfCancellationRequested();
+-                var image = (MagickImage)frame.Clone();
+-                image.Page = new MagickGeometry(0, 0, image.Width, image.Height);
+-                if (image.Width != width || image.Height != height)
++                WriteFrameData? next = Capture(raw, width, height);
++                try
+                 {
+-                    image.Alpha(AlphaAction.Set);
+-                    image.BackgroundColor = MagickColors.Transparent;
+-                    image.Extent(width, height, Gravity.Northwest);
++                    if (pending is null)
++                    {
++                        next.Region = (0, 0, width, height);
++                    }
++                    else
++                    {
++                        var sameTickRate = pending.DelayDenominator == next.DelayDenominator;
++                        if (sameTickRate && next.Pixels.AsSpan().SequenceEqual(pending.Pixels))
++                        {
++                            pending.DelayNumerator += next.DelayNumerator;
++                            continue;
++                        }
++                        next.Region = ChangedRegion(pending.Pixels, next.Pixels, width, height);
++                        Encode(pending);
++                        pending.Dispose();
++                    }
++                    pending = next;
++                    next = null; // Pending now owns the clone.
+                 }
+-                var pixels = PixelBytes.Read(image, PixelMapping.RGBA)!;
+-                var ticks = frame.AnimationTicksPerSecond > 0 ? (uint)frame.AnimationTicksPerSecond : TicksPerSecond;
+-                if (pictures.Count > 0 && pixels.AsSpan().SequenceEqual(pictures[^1].Pixels) && pictures[^1].DelayDenominator == ticks)
++                finally
+                 {
+-                    var last = pictures[^1];
+-                    pictures[^1] = last with { DelayNumerator = last.DelayNumerator + frame.AnimationDelay };
+-                    image.Dispose();
++                    next?.Dispose();
++                }
++            }
++            if (pending is not null)
++                Encode(pending);
++
++            WriteChunk(output, "IEND", []);
++            // The number of unique frames only becomes known after merging equal
++            // neighbors. acTL is always 20 bytes: backpatch its frame count + CRC
++            // together at the original offset, without rewriting adjacent chunks.
++            output.Position = controlOffset;
++            BinaryPrimitives.WriteUInt32BigEndian(control, count);
++            WriteChunk(output, "acTL", control);
++
++            cancellationToken.ThrowIfCancellationRequested();
++            if (!output.TryGetBuffer(out var data))
++                throw new InvalidOperationException("The APNG writer has no output buffer.");
++            // As before, do not touch the final path until encoding succeeds. Use
++            // the logical output bytes directly instead of allocating ToArray().
++            File.WriteAllBytes(path, data.AsSpan());
++        }
++        finally
++        {
++            pending?.Dispose();
++        }
++
++        void Encode(WriteFrameData frame)
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            var region = frame.Region;
++            using var part = region.Width == width && region.Height == height
++                ? (MagickImage)frame.Image.Clone()
++                : (MagickImage)frame.Image.CloneArea(new MagickGeometry((int)region.X, (int)region.Y, region.Width, region.Height));
++            part.Page = new MagickGeometry(0, 0, part.Width, part.Height);
++            part.Settings.SetDefines(new PngWriteDefines { ExcludeChunks = PngChunkFlags.date });
++            var encoded = ReadChunks(part.ToByteArray(format));
++            var compressed = encoded.Where(c => c.Type == "IDAT").SelectMany(c => c.Data).ToArray();
++
++            if (count == 0)
++            {
++                header = encoded[0].Data;
++                WriteChunk(output, "IHDR", header);
++                // The first frame's color and metadata apply to the animation.
++                foreach (var chunk in encoded.Skip(1).TakeWhile(c => c.Type != "IDAT"))
++                    WriteChunk(output, chunk.Type, chunk.Data);
++                controlOffset = output.Position;
++                WriteChunk(output, "acTL", control);
++            }
++            else if (!encoded[0].Data.AsSpan(8).SequenceEqual(header.AsSpan(8)))
++            {
++                throw new InvalidOperationException("APNG frames were encoded with different pixel formats.");
++            }
++
++            var (numerator, denominator) = FitDelay(frame.DelayNumerator, frame.DelayDenominator);
++            Span<byte> span = stackalloc byte[26];
++            BinaryPrimitives.WriteUInt32BigEndian(span, sequence++);
++            BinaryPrimitives.WriteUInt32BigEndian(span[4..], part.Width);
++            BinaryPrimitives.WriteUInt32BigEndian(span[8..], part.Height);
++            BinaryPrimitives.WriteUInt32BigEndian(span[12..], region.X);
++            BinaryPrimitives.WriteUInt32BigEndian(span[16..], region.Y);
++            BinaryPrimitives.WriteUInt16BigEndian(span[20..], numerator);
++            BinaryPrimitives.WriteUInt16BigEndian(span[22..], denominator);
++            span[24] = DisposeNone;
++            span[25] = BlendSource;
++            WriteChunk(output, "fcTL", span);
++
++            var offset = 0;
++            do
++            {
++                var piece = compressed.AsSpan(offset, Math.Min(MaxChunkData, compressed.Length - offset));
++                offset += piece.Length;
++                if (count == 0)
++                {
++                    WriteChunk(output, "IDAT", piece);
+                     continue;
+                 }
+-                pictures.Add((image, pixels, frame.AnimationDelay, ticks));
+-            }
+-
+-            using var output = new MemoryStream();
+-            output.Write(Signature);
+-            byte[]? header = null;
+-            var sequence = 0u;
+-            for (var i = 0; i < pictures.Count; i++)
+-            {
+-                cancellationToken.ThrowIfCancellationRequested();
+-                var (image, pixels, delayNumerator, delayDenominator) = pictures[i];
+-                var region = i == 0 ? (X: 0u, Y: 0u, Width: width, Height: height) : ChangedRegion(pictures[i - 1].Pixels, pixels, width, height);
+-                using var part = region.Width == width && region.Height == height
+-                    ? (MagickImage)image.Clone()
+-                    : (MagickImage)image.CloneArea(new MagickGeometry((int)region.X, (int)region.Y, region.Width, region.Height));
+-                part.Page = new MagickGeometry(0, 0, part.Width, part.Height);
+-                part.Settings.SetDefines(new PngWriteDefines { ExcludeChunks = PngChunkFlags.date });
+-                var encoded = ReadChunks(part.ToByteArray(format));
+-                var data = encoded.Where(c => c.Type == "IDAT").SelectMany(c => c.Data).ToArray();
+-
+-                if (i == 0)
+-                {
+-                    header = encoded[0].Data;
+-                    WriteChunk(output, "IHDR", header);
+-                    // Colour information and metadata of the first frame apply to the whole animation.
+-                    foreach (var chunk in encoded.Skip(1).TakeWhile(c => c.Type != "IDAT"))
+-                        WriteChunk(output, chunk.Type, chunk.Data);
+-                    var control = new byte[8];
+-                    BinaryPrimitives.WriteUInt32BigEndian(control, (uint)pictures.Count);
+-                    BinaryPrimitives.WriteUInt32BigEndian(control.AsSpan(4), frames[0].AnimationIterations);
+-                    WriteChunk(output, "acTL", control);
+-                }
+-                else if (!encoded[0].Data.AsSpan(8).SequenceEqual(header.AsSpan(8)))
+-                {
+-                    throw new InvalidOperationException("APNG frames were encoded with different pixel formats.");
+-                }
+-
+-                var (numerator, denominator) = FitDelay(delayNumerator, delayDenominator);
+-                var frameControl = new byte[26];
+-                var span = frameControl.AsSpan();
+-                BinaryPrimitives.WriteUInt32BigEndian(span, sequence++);
+-                BinaryPrimitives.WriteUInt32BigEndian(span[4..], part.Width);
+-                BinaryPrimitives.WriteUInt32BigEndian(span[8..], part.Height);
+-                BinaryPrimitives.WriteUInt32BigEndian(span[12..], region.X);
+-                BinaryPrimitives.WriteUInt32BigEndian(span[16..], region.Y);
+-                BinaryPrimitives.WriteUInt16BigEndian(span[20..], numerator);
+-                BinaryPrimitives.WriteUInt16BigEndian(span[22..], denominator);
+-                span[24] = DisposeNone;
+-                span[25] = BlendSource;
+-                WriteChunk(output, "fcTL", frameControl);
+-
+-                var offset = 0;
+-                do
+-                {
+-                    var piece = data.AsSpan(offset, Math.Min(MaxChunkData, data.Length - offset));
+-                    offset += piece.Length;
+-                    if (i == 0)
+-                    {
+-                        WriteChunk(output, "IDAT", piece);
+-                        continue;
+-                    }
+-                    var sequenced = new byte[piece.Length + 4];
+-                    BinaryPrimitives.WriteUInt32BigEndian(sequenced, sequence++);
+-                    piece.CopyTo(sequenced.AsSpan(4));
+-                    WriteChunk(output, "fdAT", sequenced);
+-                }
+-                while (offset < data.Length);
+-            }
+-            WriteChunk(output, "IEND", []);
+-            File.WriteAllBytes(path, output.ToArray());
+-        }
+-        finally
+-        {
+-            foreach (var picture in pictures)
+-                picture.Image.Dispose();
++                var sequenced = new byte[piece.Length + 4];
++                BinaryPrimitives.WriteUInt32BigEndian(sequenced, sequence++);
++                piece.CopyTo(sequenced.AsSpan(4));
++                WriteChunk(output, "fdAT", sequenced);
++            }
++            while (offset < compressed.Length);
++            count++;
++        }
++    }
++
++    private sealed class WriteFrameData(MagickImage image, byte[] pixels, uint delayNumerator, uint delayDenominator) : IDisposable
++    {
++        public MagickImage Image { get; } = image;
++        public byte[] Pixels { get; } = pixels;
++        public uint DelayNumerator { get; set; } = delayNumerator;
++        public uint DelayDenominator { get; } = delayDenominator;
++        public (uint X, uint Y, uint Width, uint Height) Region { get; set; }
++
++        public void Dispose() => Image.Dispose();
++    }
++
++    private static WriteFrameData Capture(IMagickImage<byte> frame, uint width, uint height)
++    {
++        var image = (MagickImage)frame.Clone();
++        try
++        {
++            image.Page = new MagickGeometry(0, 0, image.Width, image.Height);
++            if (image.Width != width || image.Height != height)
++            {
++                image.Alpha(AlphaAction.Set);
++                image.BackgroundColor = MagickColors.Transparent;
++                image.Extent(width, height, Gravity.Northwest);
++            }
++            var pixels = PixelBytes.Read(image, PixelMapping.RGBA)!;
++            var ticks = frame.AnimationTicksPerSecond > 0 ? (uint)frame.AnimationTicksPerSecond : TicksPerSecond;
++            return new WriteFrameData(image, pixels, frame.AnimationDelay, ticks);
++        }
++        catch
++        {
++            image.Dispose();
++            throw;
+         }
+     }
+ 

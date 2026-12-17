@@ -1,0 +1,96 @@
+{
+  "upstream": {
+    "origin": "https://github.com/KnifeLemon/Filee.git",
+    "tag": "v2.6.0",
+    "commit": "c85d7a8846fbca556c258a0f047dd044bc5fd525",
+    "tree": "38c4a9c10d273fe34ff328e807b951572b28116a"
+  },
+  "patches": [
+    {
+      "file": "patches/0001-portable-candidate-channel.patch",
+      "sha256": "e66550d3195ce0bbee855ea4626d0b8a9e398dc22af2210fda51a5166a9da323",
+      "status": "include",
+      "paths": [
+        "Directory.Build.props",
+        "docs/FERRILEE-CANDIDATE.md",
+        "src/Filee.App/Assets/i18n/en.json",
+        "src/Filee.App/Filee.App.csproj",
+        "src/Filee.App/Program.cs",
+        "src/Filee.App/Services/UpdateService.cs",
+        "src/Filee.App/ViewModels/Pages/AboutPageViewModel.cs",
+        "src/Filee.App/Views/Pages/AboutPage.axaml",
+        "src/Filee.Core/Filee.Core.csproj",
+        "src/Filee.Core/Settings/PortableMode.cs",
+        "tests/Filee.App.Tests/FerrileeCandidateUpdatesTests.cs",
+        "tests/Filee.Core.Tests/FerrileeCandidatePortableTests.cs"
+      ]
+    },
+    {
+      "file": "patches/0002-windows-lazy-toast.patch",
+      "sha256": "aa010b48a034c60316c81a68af5d54b4167ec419e9edf0eaab817473adda470d",
+      "status": "include",
+      "paths": [
+        "docs/Windows-Toast-Startup.md",
+        "src/Filee.App/App.axaml.cs",
+        "src/Filee.App/Services/WindowService.Toast.cs",
+        "src/Filee.App/Services/WindowService.cs",
+        "tests/Filee.App.Tests/DeferredToastTests.cs"
+      ]
+    },
+    {
+      "file": "patches/0003-managed-rolling-apng.patch",
+      "sha256": "131e0103fbf5f7de80d45bcb9de3f68db4b3ae71d9a615527fb894c1c987ba5f",
+      "status": "include",
+      "paths": [
+        "src/Filee.Engines/Magick/Apng.cs"
+      ]
+    },
+    {
+      "file": "patches/0004-explicit-upstream-portable-fixtures.patch",
+      "sha256": "b50e024b3031b3f37a154d4f2aac4467983ed4d54b472fb52571576df8c3d5b8",
+      "status": "include",
+      "paths": [
+        "tests/Filee.Core.Tests/PortableModeTests.cs"
+      ]
+    },
+    {
+      "file": "patches/0005-portable-ui-test-isolated-profile.patch",
+      "sha256": "336a547295e4cfb8995432050f8283cb4200b21b65963d46d8e4df1a9c8c6229",
+      "status": "include",
+      "paths": [
+        "tests/Filee.App.Tests/PortableModeUiTests.cs"
+      ]
+    },
+    {
+      "file": "patches/0006-localization-and-crop-overlay-assets.patch",
+      "sha256": "d6750fb50b6b9df763c122aa92dc169d82411450df7f868404a8679198af100a",
+      "status": "include",
+      "paths": [
+        "src/Filee.App/Assets/i18n/ar.json",
+        "src/Filee.App/Assets/i18n/bn-BD.json",
+        "src/Filee.App/Assets/i18n/de.json",
+        "src/Filee.App/Assets/i18n/es.json",
+        "src/Filee.App/Assets/i18n/fa.json",
+        "src/Filee.App/Assets/i18n/fr.json",
+        "src/Filee.App/Assets/i18n/hi.json",
+        "src/Filee.App/Assets/i18n/id.json",
+        "src/Filee.App/Assets/i18n/it.json",
+        "src/Filee.App/Assets/i18n/ja.json",
+        "src/Filee.App/Assets/i18n/ko.json",
+        "src/Filee.App/Assets/i18n/mn.json",
+        "src/Filee.App/Assets/i18n/ne.json",
+        "src/Filee.App/Assets/i18n/pl.json",
+        "src/Filee.App/Assets/i18n/pt-BR.json",
+        "src/Filee.App/Assets/i18n/pt-PT.json",
+        "src/Filee.App/Assets/i18n/ru.json",
+        "src/Filee.App/Assets/i18n/th.json",
+        "src/Filee.App/Assets/i18n/tr.json",
+        "src/Filee.App/Assets/i18n/uk.json",
+        "src/Filee.App/Assets/i18n/vi.json",
+        "src/Filee.App/Assets/i18n/zh-CN.json",
+        "src/Filee.App/Assets/i18n/zh-TW.json",
+        "tests/Filee.App.Tests/CropOverlayTests.cs"
+      ]
+    }
+  ]
+}

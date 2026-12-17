@@ -1,0 +1,350 @@
+diff --git a/build/slim_windows_portable.py b/build/slim_windows_portable.py
+new file mode 100644
+index 0000000..88d22f4
+--- /dev/null
++++ b/build/slim_windows_portable.py
+@@ -0,0 +1,156 @@
++#!/usr/bin/env python3
++"""Split exact Filee Windows portable release sidecars without running the app."""
++import argparse
++import hashlib
++import json
++import re
++import stat
++import sys
++import tempfile
++from pathlib import Path
++from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
++
++UPSTREAM_SHA256 = "2ef292df94144f5951c81c5f8c1f8bb801a23f6b1ca04d5ec5c74f82c11d6d5f"
++ASSEMBLIES = (
++    "Filee", "Filee.Core", "Filee.Engines", "Filee.Platform.Linux",
++    "Filee.Platform.MacOS", "Filee.Platform.Windows", "filee-cli",
++)
++SIDECARS = {f"{name}.{ext}" for name in ASSEMBLIES for ext in ("pdb", "xml")}
++PORTABLE_MARKERS = {"Filee.exe", "Filee.dll", "filee-cli.exe", "filee-cli.dll", "filee.portable"}
++CHUNK = 1024 * 1024
++
++
++def digest(stream, writer=None):
++    result = hashlib.sha256()
++    while block := stream.read(CHUNK):
++        result.update(block)
++        if writer is not None:
++            writer.write(block)
++    return result.hexdigest()
++
++
++def file_record(path):
++    with path.open("rb") as stream:
++        return {"bytes": path.stat().st_size, "sha256": digest(stream)}
++
++
++def entries(archive):
++    """Treat file names only as archive metadata; never extract arbitrary paths."""
++    result = {}
++    seen = set()
++    for entry in archive.infolist():
++        name = entry.filename
++        path = name.rstrip("/")
++        folded = path.casefold()
++        parts = path.split("/")
++        if (name != entry.orig_filename or "\\" in path or ":" in path
++                or any(ord(c) < 32 or ord(c) == 127 for c in path)
++                or any(not p or p in {".", ".."} or p != p.rstrip(" .") for p in parts)
++                or folded in seen or stat.S_ISLNK(entry.external_attr >> 16)):
++            raise ValueError(f"unsafe or ambiguous ZIP member: {name!r}")
++        seen.add(folded)
++        result[name] = entry
++    return result
++
++
++def copy_partition(source, path, files):
++    """Preserve payload bytes, paths, modes, and ZIP timestamps; recompress deterministically."""
++    records = {}
++    with ZipFile(path, "w", compression=ZIP_DEFLATED) as dest:
++        for name, entry in sorted(files.items()):
++            output = ZipInfo(name, date_time=entry.date_time)
++            output.create_system = entry.create_system
++            output.internal_attr = entry.internal_attr
++            output.external_attr = entry.external_attr
++            output.compress_type = entry.compress_type
++            output.file_size = entry.file_size
++            with source.open(entry) as src, dest.open(output, "w") as dst:
++                records[name] = {"bytes": entry.file_size, "sha256": digest(src, dst)}
++    return records
++
++
++def verify_partition(path, wanted):
++    with ZipFile(path) as archive:
++        found = entries(archive)
++        if found.keys() != wanted.keys():
++            raise ValueError(f"unexpected member list: {path.name}")
++        for name, item in found.items():
++            with archive.open(item) as stream:
++                if {"bytes": item.file_size, "sha256": digest(stream)} != wanted[name]:
++                    raise ValueError(f"integrity check failed: {name!r} in {path.name}")
++
++
++def split(source, output, expected):
++    if source.suffix.lower() != ".zip" or not re.fullmatch(r"[A-Za-z0-9._-]+", source.stem):
++        raise ValueError("input must have a simple .zip filename")
++    if output.exists():
++        raise ValueError("output directory already exists; choose a fresh path")
++    expected = expected.lower()
++    if not re.fullmatch(r"[0-9a-f]{64}", expected):
++        raise ValueError("expected SHA-256 must be 64 hexadecimal characters")
++    # Hash and parse through the same descriptor. Never trust extensions alone.
++    with source.open("rb") as original:
++        source_hash = digest(original)
++        if source_hash != expected:
++            raise ValueError(f"input SHA-256 mismatch (observed {source_hash})")
++        original.seek(0)
++        with ZipFile(original) as archive:
++            found = entries(archive)
++            missing = (PORTABLE_MARKERS | SIDECARS) - found.keys()
++            if missing:
++                raise ValueError("missing expected v2.6.0 portable members: " + ", ".join(sorted(missing)))
++            selected = {
++                "Runtime": {n: e for n, e in found.items() if n not in SIDECARS},
++                "Diagnostics": {n: e for n, e in found.items() if n in SIDECARS},
++            }
++            original_meta = {
++                "name": source.name, "sha256": source_hash,
++                "bytes": source.stat().st_size, "members": len(found),
++            }
++            with tempfile.TemporaryDirectory(prefix=".filee-split-", dir=output.parent) as scratch:
++                stage = Path(scratch) / "complete"
++                stage.mkdir()
++                archive_meta = {}
++                for name, files in selected.items():
++                    path = stage / f"{source.stem}-{name}.zip"
++                    member_records = copy_partition(archive, path, files)
++                    verify_partition(path, member_records)
++                    archive_meta[name.lower()] = {
++                        "name": path.name, **file_record(path), "members": member_records,
++                    }
++                manifest = {"schema": 1, "source": original_meta, "archives": archive_meta}
++                (stage / "MANIFEST.json").write_bytes(
++                    (json.dumps(manifest, ensure_ascii=True, sort_keys=True, indent=2) + "\n").encode("ascii")
++                )
++                checks = [
++                    f"{item['sha256']}  {item['name']}\n"
++                    for item in sorted(archive_meta.values(), key=lambda item: item["name"])
++                ]
++                (stage / "SHA256SUMS.txt").write_bytes("".join(checks).encode("ascii"))
++                stage.rename(output)
++    return manifest
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("archive", help="official Filee v2.6.0 Windows x64 portable ZIP")
++    parser.add_argument("output_dir", help="fresh output directory, inside an existing parent")
++    parser.add_argument(
++        "--expected-sha256", default=UPSTREAM_SHA256,
++        help="independently verified source ZIP hash (default: official v2.6.0 Windows x64)",
++    )
++    args = parser.parse_args(argv)
++    try:
++        result = split(Path(args.archive), Path(args.output_dir), args.expected_sha256)
++    except (ValueError, OSError, RuntimeError, BadZipFile) as exc:
++        parser.exit(1, f"Could not split Filee portable archive: {exc}\n")
++    original = result["source"]["bytes"]
++    for item in result["archives"].values():
++        print(f"{item['bytes']:>11,} B  {len(item['members']):>3} members  {item['name']}")
++    runtime = result["archives"]["runtime"]["bytes"]
++    print(f"Runtime download difference: {original - runtime:+,} B (positive means smaller)")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/test_slim_windows_portable.py b/tests/test_slim_windows_portable.py
+new file mode 100644
+index 0000000..8015a2e
+--- /dev/null
++++ b/tests/test_slim_windows_portable.py
+@@ -0,0 +1,113 @@
++import hashlib
++import json
++import stat
++import subprocess
++import sys
++import tempfile
++import unittest
++import zipfile
++from pathlib import Path
++
++SCRIPT = Path(__file__).resolve().parents[1] / "build" / "slim_windows_portable.py"
++PAIRS = [
++    "Filee", "Filee.Core", "Filee.Engines", "Filee.Platform.Linux",
++    "Filee.Platform.MacOS", "Filee.Platform.Windows", "filee-cli",
++]
++DOCS = {f"{stem}.{extension}" for stem in PAIRS for extension in ("xml", "pdb")}
++RUNTIME = {
++    "Filee.exe", "Filee.dll", "filee-cli.exe", "filee-cli.dll", "filee.portable",
++    "LICENSE.txt", "engines/7zip/License.txt", "engines/rhwp/rhwp.exe",
++    "engines/rhwp/msvcp140.dll", "engines/rhwp/test.xml",
++}
++
++
++def sha(path):
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++
++class Package(unittest.TestCase):
++    def setUp(self):
++        self.work = tempfile.TemporaryDirectory()
++        self.addCleanup(self.work.cleanup)
++        self.root = Path(self.work.name)
++        self.input = self.root / "Filee-2.6.0-win-Portable.zip"
++
++    def app(self, path, include_hash=True, supplied_sha=None):
++        cmd = [sys.executable, str(SCRIPT), str(self.input), str(path)]
++        if include_hash:
++            cmd.extend(["--expected-sha256", supplied_sha or sha(self.input)])
++        return subprocess.run(cmd, text=True, capture_output=True, check=False)
++
++    def fixture(self, extra=None, missing=None):
++        with zipfile.ZipFile(self.input, "w", compression=zipfile.ZIP_DEFLATED) as archive:
++            for name in sorted((DOCS | RUNTIME) - set(missing or [])):
++                archive.writestr(name, name.encode("ascii") * 10)
++            for info in extra or []:
++                archive.writestr(info, b"extra")
++
++    def test_partition_and_determinism(self):
++        self.fixture()
++        before = sha(self.input)
++        for label in ("first", "second"):
++            result = self.app(self.root / label)
++            self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(sha(self.input), before)
++        manifest = json.loads((self.root / "first" / "MANIFEST.json").read_bytes())
++        self.assertEqual(manifest["source"]["sha256"], before)
++        for kind, expected_names in [("runtime", RUNTIME), ("diagnostics", DOCS)]:
++            item = manifest["archives"][kind]
++            package = self.root / "first" / item["name"]
++            self.assertEqual(item["sha256"], sha(package))
++            with zipfile.ZipFile(package) as z:
++                self.assertEqual(set(z.namelist()), expected_names)
++                for name in expected_names:
++                    self.assertEqual(z.read(name), name.encode("ascii") * 10)
++                    self.assertEqual(item["members"][name]["sha256"], hashlib.sha256(z.read(name)).hexdigest())
++        first = self.root / "first"
++        second = self.root / "second"
++        self.assertEqual({p.name: sha(p) for p in first.iterdir()},
++                         {p.name: sha(p) for p in second.iterdir()})
++
++    def test_wrong_hash_and_pinned_default(self):
++        self.fixture()
++        for label, use_fixture_hash, declared in [("wrong", True, "0" * 64), ("fixed", False, None)]:
++            output = self.root / label
++            result = self.app(output, use_fixture_hash, declared)
++            self.assertNotEqual(result.returncode, 0)
++            self.assertIn("input SHA-256 mismatch", result.stderr)
++            self.assertFalse(output.exists())
++
++    def test_path_and_case_collisions_are_rejected(self):
++        link = zipfile.ZipInfo("link")
++        link.create_system = 3
++        link.external_attr = (stat.S_IFLNK | 0o777) << 16
++        for item in ("../license", "Filee.exe.", "FILEE.exe", "c:/Filee.exe", "test\\file", "x/../../file", link):
++            with self.subTest(item=item):
++                self.fixture(extra=[item])
++                path = self.root / "bad"
++                result = self.app(path)
++                self.assertNotEqual(result.returncode, 0)
++                self.assertIn("unsafe or ambiguous ZIP member", result.stderr)
++                self.assertFalse(path.exists())
++
++    def test_missing_sidecar_is_rejected(self):
++        self.fixture(missing={"filee-cli.pdb"})
++        output = self.root / "bad"
++        result = self.app(output)
++        self.assertNotEqual(result.returncode, 0)
++        self.assertIn("missing expected v2.6.0 portable members: filee-cli.pdb", result.stderr)
++        self.assertFalse(output.exists())
++
++    def test_does_not_overwrite_output(self):
++        self.fixture()
++        output = self.root / "existing"
++        output.mkdir()
++        (output / "untouched.txt").write_text("original")
++        result = self.app(output)
++        self.assertNotEqual(result.returncode, 0)
++        self.assertIn("output directory already exists", result.stderr)
++        self.assertEqual((output / "untouched.txt").read_text(), "original")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/docs/PACKAGE-AUDIT.md b/docs/PACKAGE-AUDIT.md
+new file mode 100644
+index 0000000..b13200d
+--- /dev/null
++++ b/docs/PACKAGE-AUDIT.md
+@@ -0,0 +1,63 @@
++# Full Filee derivative: package audit and parity gate
++
++Baseline: [Filee v2.6.0 / `c85d7a8846fbca556c258a0f047dd044bc5fd525`](https://github.com/KnifeLemon/Filee/releases/tag/v2.6.0). This is the full, official **Windows x64 portable ZIP**; it is not the installer and not the Ferrilee PNG-only prototype. Research and repacking did not run an upstream executable, remove a conversion engine or framework, or change the original release or updater.
++
++## Measured packaging change
++
++| ZIP | Download bytes | Extracted ZIP member bytes | Members |
++| --- | ---: | ---: | ---: |
++| Official `Filee-2.6.0-win-Portable.zip` | 176,279,462 | 371,465,692 | 486 |
++| New `Filee-2.6.0-win-Portable-Runtime.zip` | 169,162,673 | 363,905,468 | 472 |
++| Optional `Filee-2.6.0-win-Portable-Diagnostics.zip` | 2,242,074 | 7,560,224 | 14 |
++
++The runtime download is 7,116,789 B (6.79 MiB, 4.04%) smaller. It needs 7,560,224 B (7.21 MiB, 2.04%) less space after extraction; filesystem allocation/slack is not included. Of the original compressed payload, the moved sidecars occupied 2,257,905 B. Fresh ZIP compression reduced the retained compressed payload by a separate 4,857,312 B; ZIP bookkeeping accounts for the rest. Neither component is a Rust win, a RAM/CPU measurement, or a startup-speed claim. If both ZIPs are downloaded, their combined compressed size is 171,404,747 B before manifests, 4,874,715 B smaller than the original. Compression results can vary with zlib version.
++
++The 14 files are seven managed portable PDBs and seven compiler-generated XML API-doc files for the same assemblies. Each PDB begins with Portable PDB metadata (`BSJB`), each XML has a `doc/assembly/name` root path that matches its assembly, and source searches found no runtime Filee reference that opens any of the fourteen as app data. Filee's build [enables compiler docs](https://github.com/KnifeLemon/Filee/blob/v2.6.0/Directory.Build.props#L5-L18). [.NET PDBs](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/symbols) support source-level diagnostics and stack trace line information; [compiler XML docs](https://learn.microsoft.com/en-us/dotnet/core/project-sdk/msbuild-props#documentationfile) support developer documentation. Extract the matching Diagnostics ZIP beside the runtime files when debugging. Keep the matching signed build and source provenance; do not mix symbols between versions.
++
++### Reproduction
++
++Download the exact [official Windows x64 portable ZIP](https://github.com/KnifeLemon/Filee/releases/expanded_assets/v2.6.0). Then run this from the directory containing `build/` and `tests/`:
++
++```sh
++python3 build/slim_windows_portable.py Filee-2.6.0-win-Portable.zip split-output
++python3 tests/test_slim_windows_portable.py -v
++(cd split-output && sha256sum -c SHA256SUMS.txt)
++```
++
++The Python 3.8+ tool defaults to the published source SHA-256 `2ef292df94144f5951c81c5f8c1f8bb801a23f6b1ca04d5ec5c74f82c11d6d5f`; it refuses a mismatched archive, missing exact sidecars, ambiguous archive paths, or an existing output. If evaluating a trusted rebuild of the same layout, use `--expected-sha256` with its independently verified checksum. `MANIFEST.json` records both ZIP hashes and every member SHA-256. A separate verification reopened the original and both outputs, checked the two lists form a disjoint partition, and checked every one of the 486 member SHA-256s. All payload bytes, including app/engine files and licenses, were preserved in the union.
++
++This is an **opt-in packaging experiment**, not a new signed Filee update or validated Windows build. The source ZIP and existing upstream checksums are unchanged. Share generated artifacts only with appropriate MIT notices, preserving the original third-party notices. Before adopting for a fork release, validate on clean Windows, generate and sign the fork's own final checksums, keep the upstream updater from replacing the fork, and serve exactly the files those checksums identify. If the companion is shipped separately, include the pinned upstream license notice alongside it.
++
++## Where the rest of the package goes
++
++- `Filee.dll` is 57,198,720 B; its CLR resource area is 45,855,516 B. The actual 61-entry Avalonia asset stream is 45,814,906 B: 39,676,872 B of 21 Noto fonts, 4,840,101 B of 24 locales, 978,399 B of seven What's New assets, plus icons, markup metadata and notices. The released bytes of all 21 fonts match the hashes in [build/fetch-fonts.ps1](https://github.com/KnifeLemon/Filee/blob/v2.6.0/build/fetch-fonts.ps1). Those resources are needed for reliable offline rendering and should not be stripped. [FileeFontCollection](https://github.com/KnifeLemon/Filee/blob/v2.6.0/src/Filee.App/FileeFontCollection.cs) already loads per font family on demand; the DLL's file size is not idle RAM. Do not propose changing font packaging without proving offline and locale/weight/annotation parity.
++- Apparent ZIP duplicates (same CRC and length) total 3,620,736 extracted bytes. They are a .NET diagnostics alias and copies of 11 MS C++ runtime files next to both Filee and the bundled `rhwp.exe`; they are kept. Separate child-process DLL resolution is deliberate in the [Windows release builder](https://github.com/KnifeLemon/Filee/blob/v2.6.0/build/build-installer.ps1#L90-L113).
++- The 19 shipped engine files account for 54,303,325 extracted bytes. The included rhwp and 7-Zip implement offline conversions. FFmpeg, LibreOffice, Calibre, Ghostscript, Pandoc and optional AI models are not in the base archive. Converting these engine dependencies into forced downloads would change baseline behavior. Preserve engine locations, pins, licenses and already installed engine discovery.
++
++## Candidate order
++
++1. **Instrument startup before changing it.** Compare both ordinary startup and `Filee.exe --background` to tray. [AppHost](https://github.com/KnifeLemon/Filee/blob/v2.6.0/src/Filee.App/Services/AppHost.cs) registers services lazily through dependency injection, but startup resolves several paths needing `JobQueue` and [the full engine registry](https://github.com/KnifeLemon/Filee/blob/v2.6.0/src/Filee.Engines/EngineRegistry.cs). Time actual constructors, native loading, settings, updater and cleanup. Separate lightweight format capability metadata from expensive engine initialization only where measurements support it. Keep enabled watchers active from initial launch, pending notifications correct and first gesture responsive; never trade startup wins for a worse first drop. A tray process need not eagerly open the main window or initialize unused tools. Do not assume existing delayed LibreOffice warmup or per-family font loading still needs a patch.
++2. **First opt-in Rust slice: large strict UTF-8 JSONL → JSON.** The existing [JSONL reader](https://github.com/KnifeLemon/Filee/blob/v2.6.0/src/Filee.Engines/Data/JsonData.cs) splits full text and builds a tree; a bounded streaming route can avoid the additional live copy. Keep the existing converter and graph, use an experimental backend only for a tested strict subset, preserve transactional output and cancellation, and fall back for JSON comments/trailing commas, alternate encodings, duplicate keys, unsupported numeric precision, and any incompatible output semantics. If strict parity on output formatting or semantics cannot be obtained, ship no default route. Compare peak private memory and throughput at multiple sizes against both the original and a straightforward streaming C# control; the streaming algorithm rather than Rust may explain the win.
++3. **Next opt-in Rust slice: a narrow, measured image route, not a replacement engine.** The existing Ferrilee PNG → lossless WebP core can cover only a proven static 8-bit subset, for an explicitly lossless preset. Keep ImageMagick for default lossy WebP, animation/APNG, 16-bit, orientation/color profiles, broader formats and transformations. Validate decoded pixels and metadata semantics, alpha/profiles, output collision handling, cancellation, limits, failure codes, native per-platform loading, and the fallback when a Rust helper is unavailable. Consider a small native boundary only after profiling and comparing the helper with alternatives. Neither candidate can claim a smaller base download if both old and new engines remain packaged; optional Rust dependency must earn its cost.
++
++Native raw-input replacement for the global gesture hook is not a first win unless traces show it dominates: it would need to retain desktop/Explorer selection, modifiable gesture scope and late-pressed modifiers, coordinate/DPI handling, shortcuts, cancellation, OLE/browsers and existing accessibility expectations. It cannot substitute for Mac or Linux platform integrations.
++
++## Full-feature parity gate
++
++Preserve the upstream behavior surface and label untested rows. Captured CLI replays can make selected behaviors repeatable; Rust Anything is a migration helper, not a shipped component or a GUI parity proof. Use official baseline packages with separate clean settings/profile directories and identical inputs. Keep original upstream tests, then add the following before claiming parity:
++
++| Area | Baseline tests and required invariants |
++| --- | --- |
++| Product graph | Compare complete built-in and optional source→target graph, preset IDs/options/engine priority, palette/donut ordering and custom presets, fields/visible formats, import/export and localized errors. Every upstream edge should still route, including platform-dependent availability. |
++| App input | Explorer local/Unicode/spaces, same/different extensions, multi-file/folder, browser URL and virtual drags, late Ctrl and disabled-late-Ctrl configurations, other file managers where supported, keyboard/hotkey/clipboard, opening on file-manager selection, context-menu and drop-zone alternatives. Two-sided donut, presets/palette, cancel, notifications/history/progress, retry, silent/paused mode, scale/multi-monitor. |
++| Images and creative tools | PNG/JPEG/WebP/TIFF/AVIF/APNG/GIF representative round trips; animation frame timing, alpha, orientation/color/metadata, layers/RAW high-depth routes; edits/crop/resize/compression and default WebP quality. Compare decoded semantics; exact bytes only where deterministic and contractually useful. |
++| PDFs, Office, archive and other routes | PDF render/merge/OCR and password prompts; Office round trips incl. formatting/tables; offline HWP/HWPX; ZIP/7Z extraction, archive password prompts, ISO and path safety. Representative text/data/e-book/email, fonts, vector/3D/CAD/geospatial edges. Input, metadata, cancellation, encrypted/malformed error behavior and no filesystem escapes. |
++| Media and optional engines | Available, absent, broken, downloaded, pinned override and version-warning states; FFmpeg video/audio, codecs and optional transcode settings; LibreOffice/Pandoc/Ghostscript/Calibre/OCR/AI apps and default privacy. Update/download prompts, offline availability and choices must not change silently. |
++| CLI and watch | Help/version/formats, `formats png --json`, convert, `--json`/quiet, preset lookup, globs and error/exit semantics, folder watching from GUI and CLI, restart, event bursts, output collisions and retry. Separate legacy/settings migration checks and both default and customized profiles. |
++| Local phone/share features | Filee Connect local pairing/QR and share mechanism, starting only when expected; separate profile, consent and cleanup. Preserve local-only defaults, cancellation, and no unexpected network requests. |
++| Windows x64 / arm64 | Actual Windows 11 Explorer + Windows 10 compatibility, non-admin portable on clean OS, .NET self-contained, first-run font fallback and locale rendering, tray plus installer context menu/uninstall/updater separately; x64/arm64 native where promised. Compare Win11 long/non-ASCII paths, admin/software renderer behavior, external monitors and DPI. |
++| Linux x64 / arm64 | X11 tray/hotkey/drag, selected file managers, drop zone/context menu when drag unavailable, KDE Wayland experimental support, portable/install procedures, permissions and freedesktop trash. |
++| macOS ARM64 / x64 | Finder Services and Option-drag with Accessibility permission enabled/denied, menu bar and native clipboard/aliases/Trash, first-run/preview installation, updates, minimum supported OS, offline font rendering. |
++| Performance | Use same physical Windows computer, power/display/input/profile, three alternating trials per version (or more for noise), cold launch to same tray-ready marker, first drop, 5-minute idle before and after identical conversion, working set plus private commit and idle process CPU; capture peak/workflow throughput and child engine processes separately. Filee trims its working set after about 30 idle seconds. Do not use archive size as a RAM proxy. |
++
++Platform coverage and formats are described in the [pinned README](https://github.com/KnifeLemon/Filee/blob/v2.6.0/README.md) and the [2.6.0 release notes](https://github.com/KnifeLemon/Filee/releases/tag/v2.6.0); the Windows behavior and platform integrations must be verified with live desktop access. Passing the static packaging tests is not evidence those scenarios were run.

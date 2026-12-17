@@ -1,0 +1,368 @@
+diff --git a/src/Filee.App/Assets/i18n/ar.json b/src/Filee.App/Assets/i18n/ar.json
+index 7eb3bf65af43a12356edb0506ed330141d3829a9..37298066397000426d7187956102d0fd2151ac4e 100644
+--- a/src/Filee.App/Assets/i18n/ar.json
++++ b/src/Filee.App/Assets/i18n/ar.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "جارٍ النسخ {0}%",
+   "about.title": "حول التطبيق",
+   "about.updates": "التحديثات",
++  "about.ferrilee_candidate": "نسخة تجريبية خاصة مبنية على Filee v{0}.",
++  "about.ferrilee_manual_updates": "لا تُحدّث هذه النسخة التجريبية نفسها من Filee. سجّل الدخول إلى مستودع Ferrilee الخاص للحصول على النسخ التي تم التحقق منها. تُدار محركات التحويل بشكل منفصل في قسم «المحركات».",
++  "about.ferrilee_open_downloads": "فتح تنزيلات Ferrilee",
++  "about.ferrilee_engine_notices": "الإشعار بتحديثات المحركات",
+   "common.search": "بحث",
+   "common.retry": "إعادة المحاولة",
+   "about.version": "الإصدار {0}",
+diff --git a/src/Filee.App/Assets/i18n/bn-BD.json b/src/Filee.App/Assets/i18n/bn-BD.json
+index 95de979f95e9df29eba62f2f6f711e42da2b4d2f..9e31b529827aacf205451078f1fa5d337426e45f 100644
+--- a/src/Filee.App/Assets/i18n/bn-BD.json
++++ b/src/Filee.App/Assets/i18n/bn-BD.json
+@@ -1593,6 +1593,10 @@
+   "engines.state.copying": "{0}% কপি হচ্ছে",
+   "about.title": "পরিচিতি",
+   "about.updates": "আপডেট",
++  "about.ferrilee_candidate": "Filee v{0}-এর ওপর ভিত্তি করে তৈরি ব্যক্তিগত পরীক্ষামূলক সংস্করণ।",
++  "about.ferrilee_manual_updates": "এই পরীক্ষামূলক সংস্করণটি Filee থেকে নিজে আপডেট হয় না। যাচাই করা বিল্ড পেতে Ferrilee-এর ব্যক্তিগত রিপোজিটরিতে সাইন ইন করুন। রূপান্তর ইঞ্জিনগুলো «ইঞ্জিন» বিভাগে আলাদাভাবে পরিচালনা করা হয়।",
++  "about.ferrilee_open_downloads": "Ferrilee-এর ডাউনলোড পৃষ্ঠা খুলুন",
++  "about.ferrilee_engine_notices": "ইঞ্জিন আপডেটের বিজ্ঞপ্তি দিন",
+   "common.search": "অনুসন্ধান",
+   "common.retry": "পুনরায় চেষ্টা করুন",
+   "about.version": "সংস্করণ {0}",
+diff --git a/src/Filee.App/Assets/i18n/de.json b/src/Filee.App/Assets/i18n/de.json
+index e608f7a0defe3b844db7165159a266b6969a31b5..a516dcf5a84bec3804750a0ef6d79d60bbef67ce 100644
+--- a/src/Filee.App/Assets/i18n/de.json
++++ b/src/Filee.App/Assets/i18n/de.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "Kopieren: {0}%",
+   "about.title": "Über Filee",
+   "about.updates": "Updates",
++  "about.ferrilee_candidate": "Private Testversion auf Basis von Filee v{0}.",
++  "about.ferrilee_manual_updates": "Diese Testversion aktualisiert sich nicht über Filee. Melde dich beim privaten Ferrilee-Repository an, um geprüfte Builds zu erhalten. Konvertierungsmodule werden separat unter „Module“ verwaltet.",
++  "about.ferrilee_open_downloads": "Ferrilee-Downloads öffnen",
++  "about.ferrilee_engine_notices": "Über Modul-Updates benachrichtigen",
+   "common.search": "Suchen",
+   "common.retry": "Erneut versuchen",
+   "about.version": "Version {0}",
+diff --git a/src/Filee.App/Assets/i18n/es.json b/src/Filee.App/Assets/i18n/es.json
+index 5f2b8d6553c3513d613101b9ec48fa75f9478cf1..05e538ff807b1613487280486f7a4d7843efe396 100644
+--- a/src/Filee.App/Assets/i18n/es.json
++++ b/src/Filee.App/Assets/i18n/es.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "Copiando {0}%",
+   "about.title": "Acerca de",
+   "about.updates": "Actualizaciones",
++  "about.ferrilee_candidate": "Versión privada de prueba basada en Filee v{0}.",
++  "about.ferrilee_manual_updates": "Esta versión de prueba no se actualiza desde Filee. Inicia sesión en el repositorio privado de Ferrilee para obtener compilaciones verificadas. Los motores de conversión se gestionan por separado en «Motores».",
++  "about.ferrilee_open_downloads": "Abrir las descargas de Ferrilee",
++  "about.ferrilee_engine_notices": "Notificar actualizaciones de motores",
+   "common.search": "Buscar",
+   "common.retry": "Reintentar",
+   "about.version": "Versión {0}",
+diff --git a/src/Filee.App/Assets/i18n/fa.json b/src/Filee.App/Assets/i18n/fa.json
+index 9cafe69c98efb771f8cce08a3b963f7c0228f7fc..03a1e9b7785bb5f7a5eef7c7379a7ef13b36fa9a 100644
+--- a/src/Filee.App/Assets/i18n/fa.json
++++ b/src/Filee.App/Assets/i18n/fa.json
+@@ -1593,6 +1593,10 @@
+   "engines.state.copying": "در حال کپی {0}%",
+   "about.title": "درباره",
+   "about.updates": "به‌روزرسانی‌ها",
++  "about.ferrilee_candidate": "نسخهٔ آزمایشی خصوصی بر پایهٔ Filee v{0}.",
++  "about.ferrilee_manual_updates": "این نسخهٔ آزمایشی از Filee به‌روزرسانی نمی‌شود. برای دریافت بیلدهای بررسی‌شده، وارد مخزن خصوصی Ferrilee شوید. موتورهای تبدیل به‌طور جداگانه در بخش «موتورها» مدیریت می‌شوند.",
++  "about.ferrilee_open_downloads": "باز کردن دانلودهای Ferrilee",
++  "about.ferrilee_engine_notices": "اعلان به‌روزرسانی موتور‌ها",
+   "common.search": "جستجو",
+   "common.retry": "تلاش مجدد",
+   "about.version": "نسخه {0}",
+diff --git a/src/Filee.App/Assets/i18n/fr.json b/src/Filee.App/Assets/i18n/fr.json
+index 6a578bb9d245417b85a06e511fd5267c00cb198a..e9cdc2dc11b8caf9d2d120602a0a150ac3cd7f67 100644
+--- a/src/Filee.App/Assets/i18n/fr.json
++++ b/src/Filee.App/Assets/i18n/fr.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "À propos",
+   "about.updates": "Mises à jour",
++  "about.ferrilee_candidate": "Version d’essai privée basée sur Filee v{0}.",
++  "about.ferrilee_manual_updates": "Cette version d’essai ne se met pas à jour depuis Filee. Connectez-vous au dépôt privé de Ferrilee pour obtenir les compilations vérifiées. Les moteurs de conversion sont gérés séparément dans « Moteurs ».",
++  "about.ferrilee_open_downloads": "Ouvrir les téléchargements de Ferrilee",
++  "about.ferrilee_engine_notices": "Notifier les mises à jour des moteurs",
+   "common.search": "Rechercher",
+   "common.retry": "Réessayer",
+   "about.version": "Version {0}",
+diff --git a/src/Filee.App/Assets/i18n/hi.json b/src/Filee.App/Assets/i18n/hi.json
+index 2dbfc4a4ab609c530eb9e4e53f35f4cbafbb34ae..98a00f049da7a342095573820a669e39ee916223 100644
+--- a/src/Filee.App/Assets/i18n/hi.json
++++ b/src/Filee.App/Assets/i18n/hi.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "कॉपी हो रहा है {0}%",
+   "about.title": "परिचय",
+   "about.updates": "अपडेट",
++  "about.ferrilee_candidate": "Filee v{0} पर आधारित निजी परीक्षण संस्करण।",
++  "about.ferrilee_manual_updates": "यह परीक्षण संस्करण Filee से अपने आप अपडेट नहीं होता। सत्यापित बिल्ड पाने के लिए Ferrilee के निजी रिपॉज़िटरी में साइन इन करें। रूपांतरण इंजन अलग से «इंजन» अनुभाग में प्रबंधित होते हैं।",
++  "about.ferrilee_open_downloads": "Ferrilee के डाउनलोड खोलें",
++  "about.ferrilee_engine_notices": "इंजन अपडेट की सूचना दें",
+   "common.search": "खोजें",
+   "common.retry": "फिर कोशिश करें",
+   "about.version": "संस्करण {0}",
+diff --git a/src/Filee.App/Assets/i18n/id.json b/src/Filee.App/Assets/i18n/id.json
+index c815c9905fd85148652d93571a879edfb52e1f32..2e0dce8b50bb0bbdcb3d1a977fd2b1eb226db97e 100644
+--- a/src/Filee.App/Assets/i18n/id.json
++++ b/src/Filee.App/Assets/i18n/id.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "Menyalin {0}%",
+   "about.title": "Tentang",
+   "about.updates": "Pembaruan",
++  "about.ferrilee_candidate": "Versi uji coba privat berbasis Filee v{0}.",
++  "about.ferrilee_manual_updates": "Versi uji coba ini tidak memperbarui dirinya dari Filee. Masuk ke repositori privat Ferrilee untuk mendapatkan build yang sudah diperiksa. Engine konversi dikelola secara terpisah di bagian “Engine”.",
++  "about.ferrilee_open_downloads": "Buka unduhan Ferrilee",
++  "about.ferrilee_engine_notices": "Beri tahu saat ada pembaruan engine",
+   "common.search": "Cari",
+   "common.retry": "Coba lagi",
+   "about.version": "Versi {0}",
+diff --git a/src/Filee.App/Assets/i18n/it.json b/src/Filee.App/Assets/i18n/it.json
+index 15a99fa35b0ac5f6371e2e2177321af48e811ab2..68c08e51f83719f2afb8ce9f574f0264d8008439 100644
+--- a/src/Filee.App/Assets/i18n/it.json
++++ b/src/Filee.App/Assets/i18n/it.json
+@@ -1593,6 +1593,10 @@
+ "engines.state.copying": "Copia {0}%",
+ "about.title": "Informazioni",
+ "about.updates": "Aggiornamenti",
++"about.ferrilee_candidate": "Versione di prova privata basata su Filee v{0}.",
++"about.ferrilee_manual_updates": "Questa versione di prova non si aggiorna da Filee. Accedi al repository privato di Ferrilee per ottenere le build verificate. I motori di conversione si gestiscono separatamente in «Motori».",
++"about.ferrilee_open_downloads": "Apri i download di Ferrilee",
++"about.ferrilee_engine_notices": "Notifica gli aggiornamenti dei motori",
+ "common.search": "Cerca",
+ "common.retry": "Riprova",
+ "about.version": "Versione {0}",
+diff --git a/src/Filee.App/Assets/i18n/ja.json b/src/Filee.App/Assets/i18n/ja.json
+index 900ccc0a6cc6d4c96cc7b7eb79333c3ba8a294ec..41bc56316803fc8edd5f1e5ba05be107d11f9700 100644
+--- a/src/Filee.App/Assets/i18n/ja.json
++++ b/src/Filee.App/Assets/i18n/ja.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "コピー中{0}%",
+   "about.title": "Fileeについて",
+   "about.updates": "更新",
++  "about.ferrilee_candidate": "Filee v{0} に基づく非公開のテスト版です。",
++  "about.ferrilee_manual_updates": "このテスト版は Filee から自動更新されません。確認済みのビルドを取得するには、Ferrilee の非公開リポジトリにサインインしてください。変換エンジンは「変換エンジン」で別途管理します。",
++  "about.ferrilee_open_downloads": "Ferrilee のダウンロードページを開く",
++  "about.ferrilee_engine_notices": "変換エンジンの更新を通知する",
+   "common.search": "検索",
+   "common.retry": "再試行",
+   "about.version": "バージョン{0}",
+diff --git a/src/Filee.App/Assets/i18n/ko.json b/src/Filee.App/Assets/i18n/ko.json
+index 15c9a518cbdf55d7147c4ed447540cd38d2412f7..c74e5ce1372e5e4e63a9c15c0c714d955b5fbffd 100644
+--- a/src/Filee.App/Assets/i18n/ko.json
++++ b/src/Filee.App/Assets/i18n/ko.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "정보",
+   "about.updates": "업데이트",
++  "about.ferrilee_candidate": "Filee v{0} 기반의 비공개 테스트 버전입니다.",
++  "about.ferrilee_manual_updates": "이 테스트 버전은 Filee에서 자동으로 업데이트되지 않습니다. 검증된 빌드를 받으려면 Ferrilee 비공개 저장소에 로그인하세요. 변환 엔진은 ‘변환 엔진’에서 별도로 관리합니다.",
++  "about.ferrilee_open_downloads": "Ferrilee 다운로드 페이지 열기",
++  "about.ferrilee_engine_notices": "변환 엔진 업데이트 알림",
+   "common.search": "검색",
+   "common.retry": "다시 시도",
+   "about.version": "버전 {0}",
+diff --git a/src/Filee.App/Assets/i18n/mn.json b/src/Filee.App/Assets/i18n/mn.json
+index c1cf184d07599439b751a490f5d705d13f98fed5..50088f87bf8b471bfb8afe8e400e54ee37e3586b 100644
+--- a/src/Filee.App/Assets/i18n/mn.json
++++ b/src/Filee.App/Assets/i18n/mn.json
+@@ -1593,6 +1593,10 @@
+   "engines.state.copying": "Хуулж байна {0}%",
+   "about.title": "Тухай",
+   "about.updates": "Шинэчлэлтүүд",
++  "about.ferrilee_candidate": "Filee v{0} дээр суурилсан хаалттай туршилтын хувилбар.",
++  "about.ferrilee_manual_updates": "Энэ туршилтын хувилбар Filee-ээс автоматаар шинэчлэгдэхгүй. Шалгасан хувилбаруудыг авахын тулд Ferrilee-ийн хаалттай репозиторт нэвтэрнэ үү. Хөрвүүлэх хөдөлгүүрүүдийг «Хөдөлгүүрүүд» хэсэгт тусад нь удирдана.",
++  "about.ferrilee_open_downloads": "Ferrilee-ийн татах хуудсыг нээх",
++  "about.ferrilee_engine_notices": "Хөдөлгүүрийн шинэчлэлтийг мэдэгдэх",
+   "common.search": "Хайх",
+   "common.retry": "Дахин оролдох",
+   "about.version": "Хувилбар {0}",
+diff --git a/src/Filee.App/Assets/i18n/ne.json b/src/Filee.App/Assets/i18n/ne.json
+index befa5bacaebd683506d652b072a8be2944b755dd..5d20f59b5bc823fdd2aa54225a2c2ea62a992551 100644
+--- a/src/Filee.App/Assets/i18n/ne.json
++++ b/src/Filee.App/Assets/i18n/ne.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "{0}% प्रतिलिपि हुँदैछ",
+   "about.title": "बारेमा",
+   "about.updates": "अपडेटहरू",
++  "about.ferrilee_candidate": "Filee v{0} मा आधारित निजी परीक्षण संस्करण।",
++  "about.ferrilee_manual_updates": "यो परीक्षण संस्करण Filee बाट आफैँ अद्यावधिक हुँदैन। जाँचिएका बिल्डहरू प्राप्त गर्न Ferrilee को निजी रिपोजिटरीमा साइन इन गर्नुहोस्। रूपान्तरण इन्जिनहरू «इन्जिनहरू» खण्डमा छुट्टै व्यवस्थापन गरिन्छन्।",
++  "about.ferrilee_open_downloads": "Ferrilee का डाउनलोडहरू खोल्नुहोस्",
++  "about.ferrilee_engine_notices": "इन्जिन अद्यावधिकबारे सूचना दिनुहोस्",
+   "common.search": "खोज्नुहोस्",
+   "common.retry": "पुनः प्रयास गर्नुहोस्",
+   "about.version": "संस्करण {0}",
+diff --git a/src/Filee.App/Assets/i18n/pl.json b/src/Filee.App/Assets/i18n/pl.json
+index b3e001f2a7a16a14f04d14637c552cd445380251..74d18e2602208e81153266725c98f6134e2b3daa 100644
+--- a/src/Filee.App/Assets/i18n/pl.json
++++ b/src/Filee.App/Assets/i18n/pl.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "O programie",
+   "about.updates": "Aktualizacje",
++  "about.ferrilee_candidate": "Prywatna wersja testowa oparta na Filee v{0}.",
++  "about.ferrilee_manual_updates": "Ta wersja testowa nie aktualizuje się z Filee. Zaloguj się do prywatnego repozytorium Ferrilee, aby pobrać sprawdzone kompilacje. Silniki konwersji są zarządzane osobno w sekcji „Silniki”.",
++  "about.ferrilee_open_downloads": "Otwórz stronę pobierania Ferrilee",
++  "about.ferrilee_engine_notices": "Powiadamiaj o aktualizacjach silników",
+   "common.search": "Szukaj",
+   "common.retry": "Ponów",
+   "about.version": "Wersja {0}",
+diff --git a/src/Filee.App/Assets/i18n/pt-BR.json b/src/Filee.App/Assets/i18n/pt-BR.json
+index df108f3835465731f014be04d4d12834e7ad62c6..6ddfd156d487e2caa73f696028b8d50472b68d7c 100644
+--- a/src/Filee.App/Assets/i18n/pt-BR.json
++++ b/src/Filee.App/Assets/i18n/pt-BR.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "Sobre",
+   "about.updates": "Atualizações",
++  "about.ferrilee_candidate": "Versão privada de testes baseada no Filee v{0}.",
++  "about.ferrilee_manual_updates": "Esta versão de testes não é atualizada automaticamente pelo Filee. Entre no repositório privado do Ferrilee para obter as compilações verificadas. Os motores de conversão são gerenciados separadamente em “Motores”.",
++  "about.ferrilee_open_downloads": "Abrir os downloads do Ferrilee",
++  "about.ferrilee_engine_notices": "Notificar sobre atualizações dos motores",
+   "common.search": "Pesquisar",
+   "common.retry": "Tentar de novo",
+   "about.version": "Versão {0}",
+diff --git a/src/Filee.App/Assets/i18n/pt-PT.json b/src/Filee.App/Assets/i18n/pt-PT.json
+index 975a6b6b2eb0b7f66ce5915f68c2d4e2e902fb3a..f57ab5cd6b993651ba254b6ab7e6067f53fce18d 100644
+--- a/src/Filee.App/Assets/i18n/pt-PT.json
++++ b/src/Filee.App/Assets/i18n/pt-PT.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "Acerca de",
+   "about.updates": "Atualizações",
++  "about.ferrilee_candidate": "Versão de teste privada baseada no Filee v{0}.",
++  "about.ferrilee_manual_updates": "Esta versão de teste não é atualizada automaticamente pelo Filee. Inicie sessão no repositório privado do Ferrilee para obter as compilações verificadas. Os motores de conversão são geridos em separado na secção «Motores».",
++  "about.ferrilee_open_downloads": "Abrir as transferências do Ferrilee",
++  "about.ferrilee_engine_notices": "Notificar sobre atualizações dos motores",
+   "common.search": "Pesquisar",
+   "common.retry": "Tentar novamente",
+   "about.version": "Versão {0}",
+diff --git a/src/Filee.App/Assets/i18n/ru.json b/src/Filee.App/Assets/i18n/ru.json
+index 5778dbd105755e24662a545f8fafdec5b5f8407f..f1854612a7981fc081e4759693b4f47cb6666b67 100644
+--- a/src/Filee.App/Assets/i18n/ru.json
++++ b/src/Filee.App/Assets/i18n/ru.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "О программе",
+   "about.updates": "Обновления",
++  "about.ferrilee_candidate": "Закрытая тестовая версия на основе Filee v{0}.",
++  "about.ferrilee_manual_updates": "Эта тестовая версия не обновляется через Filee. Войдите в закрытый репозиторий Ferrilee, чтобы получить проверенные сборки. Движки преобразования управляются отдельно в разделе «Движки».",
++  "about.ferrilee_open_downloads": "Открыть загрузки Ferrilee",
++  "about.ferrilee_engine_notices": "Уведомлять об обновлениях движков",
+   "common.search": "Поиск",
+   "common.retry": "Повторить",
+   "about.version": "Версия {0}",
+diff --git a/src/Filee.App/Assets/i18n/th.json b/src/Filee.App/Assets/i18n/th.json
+index a743e322194b785632e2a057c643ffe23b8d3113..57c94dd8537d1dc9ea77f52e7ce6920dcbf52d48 100644
+--- a/src/Filee.App/Assets/i18n/th.json
++++ b/src/Filee.App/Assets/i18n/th.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "กำลังคัดลอก {0}%",
+   "about.title": "เกี่ยวกับ",
+   "about.updates": "การอัปเดต",
++  "about.ferrilee_candidate": "เวอร์ชันทดสอบแบบส่วนตัวที่ใช้ Filee v{0} เป็นพื้นฐาน",
++  "about.ferrilee_manual_updates": "เวอร์ชันทดสอบนี้ไม่ได้อัปเดตตัวเองจาก Filee ลงชื่อเข้าใช้ที่เก็บโค้ดส่วนตัวของ Ferrilee เพื่อรับบิลด์ที่ผ่านการตรวจสอบแล้ว จัดการเครื่องมือแปลงไฟล์แยกต่างหากในส่วน «เครื่องมือแปลงไฟล์»",
++  "about.ferrilee_open_downloads": "เปิดหน้าดาวน์โหลด Ferrilee",
++  "about.ferrilee_engine_notices": "แจ้งเตือนเมื่อมีอัปเดตเครื่องมือแปลงไฟล์",
+   "common.search": "ค้นหา",
+   "common.retry": "ลองใหม่",
+   "about.version": "เวอร์ชัน {0}",
+diff --git a/src/Filee.App/Assets/i18n/tr.json b/src/Filee.App/Assets/i18n/tr.json
+index 07f3841740c1a0fa276272d875fdbdd473141c65..67d8de4817d497a1d3a5ea26e750afb3357e7b5e 100644
+--- a/src/Filee.App/Assets/i18n/tr.json
++++ b/src/Filee.App/Assets/i18n/tr.json
+@@ -1594,6 +1594,10 @@
+   "engines.state.copying": "Kopyalanıyor %{0}",
+   "about.title": "Hakkında",
+   "about.updates": "Güncellemeler",
++  "about.ferrilee_candidate": "Filee v{0} tabanlı özel deneme sürümü.",
++  "about.ferrilee_manual_updates": "Bu deneme sürümü Filee üzerinden kendini güncellemez. Doğrulanmış derlemeleri almak için Ferrilee’nin özel deposunda oturum açın. Dönüştürme motorları “Dönüştürme motorları” bölümünde ayrı olarak yönetilir.",
++  "about.ferrilee_open_downloads": "Ferrilee indirmelerini aç",
++  "about.ferrilee_engine_notices": "Motor güncellemelerini bildir",
+   "common.search": "Ara",
+   "common.retry": "Yeniden dene",
+   "about.version": "Sürüm {0}",
+diff --git a/src/Filee.App/Assets/i18n/uk.json b/src/Filee.App/Assets/i18n/uk.json
+index 1a604ae158e55c4ad8b3212037c664b063b8447f..48d2d764059d2860a3af21aacd9bbe6419e93315 100644
+--- a/src/Filee.App/Assets/i18n/uk.json
++++ b/src/Filee.App/Assets/i18n/uk.json
+@@ -1593,6 +1593,10 @@
+   "engines.state.copying": "Копіювання {0}%",
+   "about.title": "Про програму",
+   "about.updates": "Оновлення",
++  "about.ferrilee_candidate": "Приватна тестова версія на основі Filee v{0}.",
++  "about.ferrilee_manual_updates": "Ця тестова версія не оновлюється через Filee. Увійдіть до приватного репозиторію Ferrilee, щоб отримати перевірені збірки. Рушії перетворення керуються окремо в розділі «Рушії».",
++  "about.ferrilee_open_downloads": "Відкрити завантаження Ferrilee",
++  "about.ferrilee_engine_notices": "Сповіщати про оновлення рушіїв",
+   "common.search": "Пошук",
+   "common.retry": "Повторити",
+   "about.version": "Версія {0}",
+diff --git a/src/Filee.App/Assets/i18n/vi.json b/src/Filee.App/Assets/i18n/vi.json
+index 95459c8ecdc926035e553c5863ad54aedf561b72..c865ceb8a6fe873381f452d5124fca3162f9d770 100644
+--- a/src/Filee.App/Assets/i18n/vi.json
++++ b/src/Filee.App/Assets/i18n/vi.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "Giới thiệu",
+   "about.updates": "Cập nhật",
++  "about.ferrilee_candidate": "Bản thử nghiệm riêng tư dựa trên Filee v{0}.",
++  "about.ferrilee_manual_updates": "Bản thử nghiệm này không tự cập nhật từ Filee. Hãy đăng nhập vào kho mã riêng tư của Ferrilee để tải các bản dựng đã được kiểm tra. Các bộ xử lý chuyển đổi được quản lý riêng trong mục “Bộ xử lý”.",
++  "about.ferrilee_open_downloads": "Mở trang tải xuống của Ferrilee",
++  "about.ferrilee_engine_notices": "Thông báo khi có bản cập nhật bộ xử lý",
+   "common.search": "Tìm kiếm",
+   "common.retry": "Thử lại",
+   "about.version": "Phiên bản {0}",
+diff --git a/src/Filee.App/Assets/i18n/zh-CN.json b/src/Filee.App/Assets/i18n/zh-CN.json
+index 9cc87f885ee5f250b1f041ff88872724d0eb76bf..aac3ca63138877367322e9334942fa7ec3a5a1f0 100644
+--- a/src/Filee.App/Assets/i18n/zh-CN.json
++++ b/src/Filee.App/Assets/i18n/zh-CN.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "关于",
+   "about.updates": "更新",
++  "about.ferrilee_candidate": "基于 Filee v{0} 的私有测试版。",
++  "about.ferrilee_manual_updates": "此测试版不会从 Filee 自动更新。请登录 Ferrilee 的私有仓库，获取经过验证的构建。转换引擎在“转换引擎”中单独管理。",
++  "about.ferrilee_open_downloads": "打开 Ferrilee 下载页面",
++  "about.ferrilee_engine_notices": "通知转换引擎更新",
+   "common.search": "搜索",
+   "common.retry": "重试",
+   "about.version": "版本 {0}",
+diff --git a/src/Filee.App/Assets/i18n/zh-TW.json b/src/Filee.App/Assets/i18n/zh-TW.json
+index c44d2ddbdf1f261d83e830b761289e320298ca13..b298a72436eb9c1c21a153f0e6088c4966627763 100644
+--- a/src/Filee.App/Assets/i18n/zh-TW.json
++++ b/src/Filee.App/Assets/i18n/zh-TW.json
+@@ -1612,6 +1612,10 @@
+ 
+   "about.title": "關於",
+   "about.updates": "更新",
++  "about.ferrilee_candidate": "以 Filee v{0} 為基礎的私人測試版。",
++  "about.ferrilee_manual_updates": "此測試版不會從 Filee 自動更新。請登入 Ferrilee 的私人儲存庫以取得已驗證的組建。轉換引擎在「轉換引擎」中另行管理。",
++  "about.ferrilee_open_downloads": "開啟 Ferrilee 下載頁面",
++  "about.ferrilee_engine_notices": "顯示轉換引擎更新通知",
+   "common.search": "搜尋",
+   "common.retry": "重試",
+   "about.version": "版本 {0}",
+diff --git a/tests/Filee.App.Tests/CropOverlayTests.cs b/tests/Filee.App.Tests/CropOverlayTests.cs
+index 9801bfa6dc711cd393efb32c9f5a6864787b5727..574cf7130f777c9e59f3f40c0077b2ac8277a2d7 100644
+--- a/tests/Filee.App.Tests/CropOverlayTests.cs
++++ b/tests/Filee.App.Tests/CropOverlayTests.cs
+@@ -301,15 +301,14 @@ public void Every_language_fits_its_longest_one_word_ratio_name_on_a_slice_witho
+     {
+         var dial = new AspectDial();
+         var width = RingSegment.LabelWidth(dial.InnerRadius, dial.OuterRadius, CropMath.AspectModes.Count);
+-        var i18n = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Filee.App", "Assets", "i18n");
+         foreach (var language in LocalizationService.Languages.Select(l => l.Code))
+         {
+-            var strings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(i18n, language + ".json")))!;
++            var strings = LocalizationService.LoadStrings(language);
+             var typeface = new Avalonia.Media.Typeface(SoftPalette.FontFamilyFor(language), Avalonia.Media.FontStyle.Normal, Avalonia.Media.FontWeight.SemiBold);
+             foreach (var key in new[] { "crop.aspect_free", "crop.aspect_original" })
+             {
+-                if (!strings.TryGetValue(key, out var label))
+-                    continue;
++                Assert.True(strings.TryGetValue(key, out var label), $"{language}:{key} is missing from the embedded catalog");
++                Assert.False(string.IsNullOrWhiteSpace(label), $"{language}:{key} is empty");
+                 var longest = label.Split(' ').Max(word => new Avalonia.Media.FormattedText(word, System.Globalization.CultureInfo.InvariantCulture,
+                     Avalonia.Media.FlowDirection.LeftToRight, typeface, 12, Avalonia.Media.Brushes.Black).Width);
+                 Assert.True(12 * width / longest >= RingSegment.MinLabelSize, $"{language} {key} \"{label}\" needs {12 * width / longest:F2}");

@@ -1,0 +1,23 @@
+diff --git a/tests/Filee.App.Tests/PortableModeUiTests.cs b/tests/Filee.App.Tests/PortableModeUiTests.cs
+index 07faaac..6edb902 100644
+--- a/tests/Filee.App.Tests/PortableModeUiTests.cs
++++ b/tests/Filee.App.Tests/PortableModeUiTests.cs
+@@ -28,7 +28,8 @@ public sealed class PortableModeUiTests
+         TestServices.EnsureInitialized(language);
+         var root = Directory.CreateTempSubdirectory("filee-portable-ui-").FullName;
+         var previous = Environment.GetEnvironmentVariable(UserDataStore.DirectoryVariable);
+-        Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, null);
++        var dataDirectory = Path.Combine(root, "portable-ui-data");
++        Environment.SetEnvironmentVariable(UserDataStore.DirectoryVariable, dataDirectory);
+         try
+         {
+             File.WriteAllText(Path.Combine(root, PortableMode.MarkerName), "");
+@@ -45,7 +46,7 @@ public sealed class PortableModeUiTests
+             Assert.False(vm.CanAddModernMenu);
+             Assert.False(vm.CanRemoveModernMenu);
+             Assert.False(vm.ShowModernMenu);
+-            Assert.Equal(Path.Combine(root, "data"), vm.PortableDataDirectory);
++            Assert.Equal(dataDirectory, vm.PortableDataDirectory);
+             var window = new Window { Content = new GeneralPage { DataContext = vm }, Width = 800, Height = 1000 };
+             try
+             {

@@ -1,0 +1,333 @@
+diff --git a/docs/Windows-Toast-Startup.md b/docs/Windows-Toast-Startup.md
+new file mode 100644
+index 0000000..65ffef2
+--- /dev/null
++++ b/docs/Windows-Toast-Startup.md
+@@ -0,0 +1,36 @@
++# Windows progress toast startup
++
++Filee v2.6.0 constructed its hidden progress stack on every launch. Avalonia 12.1.4's
++[Window constructor](https://github.com/AvaloniaUI/Avalonia/blob/12.1.4/src/Avalonia.Controls/Window.cs#L240-L254)
++calls into the platform, and its [Win32 constructor](https://github.com/AvaloniaUI/Avalonia/blob/12.1.4/src/Windows/Avalonia.Win32/WindowImpl.cs#L123-L184)
++creates the HWND, framebuffer manager and render surface before a window is shown.
++Waiting for the first requested card avoids that work in a tray-only session that
++never uses the toast. The process-wide graphics device and compositor still start.
++
++The existing toast view, automation peers, placement, duration and actions are not
++replaced. The presenter binds before watch folders or launch commands can start jobs.
++Cards use the same existing queue for Explorer, the home window, watch folders and
++handoff from the progress ring. After the first card the window is reused, just as
++before, and a queued first notification cannot create a new window during shutdown.
++macOS and Linux retain eager creation.
++
++## Verify on Windows
++
++Before launching the same build, set `FILEE_EAGER_TOAST=1` in the test PowerShell
++session to restore the v2.6.0 eager policy. Unset the variable for the deferred variant.
++Launch both with `--background`, using identical copies of a disposable profile and
++the same renderer choice. No permanent environment change is needed. Check startup
++and idle memory before showing any Filee window, then compare first-card appearance,
++actions and post-conversion idle memory. Record private bytes as well as resident
++working set because Filee trims its working set in the background. Compare multiple
++alternating trials on one PC, not a single cold process against a warm process.
++
++Headless regression tests cover no startup window, early and simultaneous cards,
++donut handoff, reuse after hiding, no creation after a cleared first queue or shutdown,
++and the eager rollback:
++
++```powershell
++dotnet test tests/Filee.App.Tests/Filee.App.Tests.csproj -c Release --filter 'FullyQualifiedName~DeferredToastTests|FullyQualifiedName~ToastServiceLifetimeTests|FullyQualifiedName~ToastNotificationTests|FullyQualifiedName~ToastWindowTests'
++```
++
++Passing those tests does not establish lower RAM or faster startup on Windows.
+diff --git a/src/Filee.App/App.axaml.cs b/src/Filee.App/App.axaml.cs
+index 569ab6a..562d7cb 100644
+--- a/src/Filee.App/App.axaml.cs
++++ b/src/Filee.App/App.axaml.cs
+@@ -211,9 +211,13 @@ private void Start(IClassicDesktopStyleApplicationLifetime desktop)
+         store.SettingsChanged += (_, _) => ApplySettings(store.Settings);
+ 
+         AppHost.Get<TrayService>().Create(this);
+-        AppHost.Get<WindowService>().EnsureToast();
+-        AppHost.Get<ConversionService>().FeedbackDue += (_, _) => AppHost.Get<WindowService>().ShowFeedbackNotice();
+-        AppHost.Get<ConversionService>().AskArchivePassword = AppHost.Get<WindowService>().AskArchivePasswordAsync;
++        var windows = AppHost.Get<WindowService>();
++        var conversions = AppHost.Get<ConversionService>();
++        var deferToast = OperatingSystem.IsWindows()
++            && Environment.GetEnvironmentVariable(WindowService.EagerToastVariable) != "1";
++        windows.StartToastNotifications(conversions, deferToast);
++        conversions.FeedbackDue += (_, _) => windows.ShowFeedbackNotice();
++        conversions.AskArchivePassword = windows.AskArchivePasswordAsync;
+         AppHost.Get<WatchFolderService>().Start();
+         // Originals of files from a browser that a crash kept from being deleted ("Save only the converted file").
+         _ = Task.Run(() => Filee.Core.Web.WebDrop.DeleteStale(Filee.Core.Web.WebDrop.DefaultWorkRoot, TimeSpan.FromDays(1)));
+@@ -237,6 +241,7 @@ private void Start(IClassicDesktopStyleApplicationLifetime desktop)
+             UiZoom.Flush();
+             DonutLookSave.Flush();
+             watchdog.Dispose();
++            windows.StopWatchingForFirstToast();
+             AppHost.Get<MemoryTrimmer>().Dispose();
+             AppHost.Get<TriggerService>().Dispose();
+             AppHost.Get<TrayService>().Dispose();
+diff --git a/src/Filee.App/Services/WindowService.Toast.cs b/src/Filee.App/Services/WindowService.Toast.cs
+new file mode 100644
+index 0000000..d8e3967
+--- /dev/null
++++ b/src/Filee.App/Services/WindowService.Toast.cs
+@@ -0,0 +1,71 @@
++// Keep the toast's UI, layout and lifetime unchanged. On Windows, don't create its
++// hidden HWND and per-window graphics resources solely because Filee is in the tray.
++
++using System.Collections.Specialized;
++using Avalonia.Threading;
++using Filee.App.Views;
++
++namespace Filee.App.Services;
++
++public sealed partial class WindowService
++{
++    internal const string EagerToastVariable = "FILEE_EAGER_TOAST";
++
++    private ToastWindow? _toast;
++    private ConversionService? _waitingForToast;
++    private bool _createToastPosted;
++
++    internal ToastWindow? ProgressToast => _toast;
++
++    private void EnsureToast(ConversionService conversion)
++    {
++        if (_toast is not null)
++            return;
++        StopWatchingForFirstToast();
++        _toast = new ToastWindow { DataContext = conversion };
++        PrepareWindow(_toast);
++    }
++
++    /// <summary>Wires the normal toast before commands and watch folders can start jobs.</summary>
++    internal void StartToastNotifications(ConversionService conversion, bool deferWindow)
++    {
++        if (_toast is not null)
++            return;
++        if (!deferWindow)
++        {
++            EnsureToast(conversion);
++            return;
++        }
++        if (_waitingForToast is not null)
++            return;
++        _waitingForToast = conversion;
++        conversion.ToastJobs.CollectionChanged += OnToastJobsChanged;
++        QueueFirstToast();
++    }
++
++    private void OnToastJobsChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueFirstToast();
++
++    private void QueueFirstToast()
++    {
++        if (_createToastPosted || _waitingForToast is not { ToastJobs.Count: > 0 })
++            return;
++        _createToastPosted = true;
++        // Don't make a window or add its collection handler during collection notification.
++        // The toast reads the complete collection after DataContext is assigned.
++        Dispatcher.UIThread.Post(() =>
++        {
++            _createToastPosted = false;
++            if (_waitingForToast is { ToastJobs.Count: > 0 } conversion)
++                EnsureToast(conversion);
++        });
++    }
++
++    /// <summary>Prevents a posted first-toast callback from making a window during shutdown.</summary>
++    internal void StopWatchingForFirstToast()
++    {
++        if (_waitingForToast is not { } conversion)
++            return;
++        _waitingForToast = null;
++        conversion.ToastJobs.CollectionChanged -= OnToastJobsChanged;
++    }
++}
+diff --git a/src/Filee.App/Services/WindowService.cs b/src/Filee.App/Services/WindowService.cs
+index 4bc3a12..2194e0c 100644
+--- a/src/Filee.App/Services/WindowService.cs
++++ b/src/Filee.App/Services/WindowService.cs
+@@ -20,11 +20,10 @@
+ 
+ namespace Filee.App.Services;
+ 
+-public sealed class WindowService(ILocalizer loc, IServiceProvider services, MemoryTrimmer trimmer)
++public sealed partial class WindowService(ILocalizer loc, IServiceProvider services, MemoryTrimmer trimmer)
+ {
+     private MainWindow? _main;
+     private MainWindowPlacement? _mainPlacement;
+-    private ToastWindow? _toast;
+     private EngineSetupWindow? _engineSetup;
+     private UpdateNoticeWindow? _updateNotice;
+     private UpdateProgressWindow? _updateProgress;
+@@ -1202,15 +1201,8 @@ public void ShowEngineSetup(IReadOnlyCollection<string>? install = null)
+         _engineSetup.Show();
+     }
+ 
+-    /// <summary>Creates the toast window once; it shows and hides itself with the job list.</summary>
+-    public void EnsureToast()
+-    {
+-        if (_toast is null)
+-        {
+-            _toast = new ToastWindow { DataContext = services.GetRequiredService<ConversionService>() };
+-            PrepareWindow(_toast);
+-        }
+-    }
++    /// <summary>Creates the normal toast window early when explicitly requested.</summary>
++    public void EnsureToast() => EnsureToast(services.GetRequiredService<ConversionService>());
+ 
+     /// <summary>
+     /// Shows the "new version available" card in the bottom-right corner (above a visible toast). <paramref name="later"/>
+diff --git a/tests/Filee.App.Tests/DeferredToastTests.cs b/tests/Filee.App.Tests/DeferredToastTests.cs
+new file mode 100644
+index 0000000..1ccbcfb
+--- /dev/null
++++ b/tests/Filee.App.Tests/DeferredToastTests.cs
+@@ -0,0 +1,144 @@
++// Filee waits in the tray without creating the progress window, then uses the same
++// accessible toast and presentation life cycle once the first card is requested.
++
++using Avalonia.Controls;
++using Avalonia.Headless;
++using Avalonia.Headless.XUnit;
++using Avalonia.Threading;
++using Avalonia.VisualTree;
++using Filee.App.Services;
++using Filee.App.ViewModels;
++using Filee.App.Views;
++using Filee.Core.Conversion;
++using Filee.Core.Localization;
++using Filee.Core.Platform;
++using Filee.Core.Presets;
++using Filee.Core.Settings;
++using Filee.Core.Web;
++
++namespace Filee.App.Tests;
++
++[Collection("Toast notification environment")]
++public sealed class DeferredToastTests
++{
++    [AvaloniaTheory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public async Task Startup_mode_only_changes_when_the_same_window_is_created(bool deferWindow)
++    {
++        TestServices.EnsureInitialized("en");
++        await using var f = new Fixture();
++        f.Windows.StartToastNotifications(f.Conversion, deferWindow);
++        Pump();
++        Assert.Equal(deferWindow, f.Windows.ProgressToast is null);
++        var startupWindow = f.Windows.ProgressToast;
++        if (startupWindow is not null)
++            Assert.False(startupWindow.IsVisible);
++
++        // A job still owned by the donut does not open a second progress surface.
++        var first = f.AddJob("first");
++        Pump();
++        if (deferWindow)
++            Assert.Null(f.Windows.ProgressToast);
++
++        // Handoff uses the existing code, and no double card when a second job
++        // arrives before the first posted window creation has run.
++        f.Conversion.ShowInToast(first);
++        var second = f.AddJob("second");
++        f.Conversion.ShowInToast(second);
++        Pump();
++        var window = Assert.IsType<ToastWindow>(f.Windows.ProgressToast);
++        Assert.True(window.IsVisible);
++        Assert.Equal(2, Cards(window));
++        if (startupWindow is not null)
++            Assert.Same(startupWindow, window);
++
++        f.Conversion.ToastJobs.Clear();
++        Pump();
++        Assert.False(window.IsVisible);
++        Assert.Equal(0, Cards(window));
++        f.Conversion.ShowInToast(first);
++        Pump();
++        Assert.Same(window, f.Windows.ProgressToast);
++        Assert.True(window.IsVisible);
++        Assert.Equal(1, Cards(window));
++    }
++
++    [AvaloniaFact]
++    public async Task A_job_already_waiting_before_the_presenter_starts_is_not_lost()
++    {
++        TestServices.EnsureInitialized("en");
++        await using var f = new Fixture();
++        var queued = f.AddJob("present-first");
++        f.Conversion.ShowInToast(queued);
++        f.Windows.StartToastNotifications(f.Conversion, deferWindow: true);
++        Pump();
++        var window = Assert.IsType<ToastWindow>(f.Windows.ProgressToast);
++        Assert.True(window.IsVisible);
++        Assert.Equal(1, Cards(window));
++    }
++
++    [AvaloniaFact]
++    public async Task Clearing_a_pending_card_or_quitting_does_not_create_a_window()
++    {
++        TestServices.EnsureInitialized("en");
++        await using var f = new Fixture();
++        f.Windows.StartToastNotifications(f.Conversion, deferWindow: true);
++        var job = f.AddJob("fast-dismiss");
++        f.Conversion.ShowInToast(job);
++        f.Conversion.ToastJobs.Clear();
++        Pump();
++        Assert.Null(f.Windows.ProgressToast);
++
++        f.Conversion.ShowInToast(job);
++        f.Windows.StopWatchingForFirstToast();
++        Pump();
++        Assert.Null(f.Windows.ProgressToast);
++    }
++
++    private sealed class Fixture : IAsyncDisposable
++    {
++        private readonly JobQueue _queue = new(new ConverterCatalog([]));
++        private readonly WebDownloader _downloader = new();
++        private readonly MemoryTrimmer _trimmer = new(() => false, () => { }, TimeSpan.FromSeconds(30));
++
++        public Fixture()
++        {
++            Conversion = new ConversionService(_queue, AppHost.Get<UserDataStore>(), AppHost.Get<ILocalizer>(),
++                AppHost.Get<IPlatformServices>(), _downloader);
++            Windows = new WindowService(AppHost.Get<ILocalizer>(), AppHost.Services, _trimmer);
++        }
++
++        public ConversionService Conversion { get; }
++        public WindowService Windows { get; }
++
++        public JobViewModel AddJob(string name)
++        {
++            var job = new JobViewModel(new ConversionJob([$"{name}.png"], new Preset { TargetFormat = "png" }, "PNG"),
++                AppHost.Get<ILocalizer>(), AppHost.Get<IPlatformServices>(), _ => { });
++            Conversion.Jobs.Insert(0, job);
++            return job;
++        }
++
++        public async ValueTask DisposeAsync()
++        {
++            Windows.StopWatchingForFirstToast();
++            Windows.ProgressToast?.Close();
++            _trimmer.Dispose();
++            await _queue.DisposeAsync();
++            _downloader.Dispose();
++        }
++    }
++
++    private static int Cards(ToastWindow window) =>
++        window.GetVisualDescendants().OfType<ItemsControl>().Single(c => c.Name == "Jobs").ItemsPanelRoot?.Children.Count ?? 0;
++
++    private static void Pump()
++    {
++        for (var i = 0; i < 10; i++)
++        {
++            Dispatcher.UIThread.RunJobs();
++            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
++        }
++    }
++}
