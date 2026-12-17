@@ -32,7 +32,6 @@ jobs:
       - name: Validate pinned input
         run: |
           $ErrorActionPreference = 'Stop'
-          "JOB_START_UTC=$([DateTime]::UtcNow.ToString('o'))" >> $env:GITHUB_ENV
           if ($env:CANDIDATE_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:CANDIDATE_COMMIT -eq ('0' * 40)) {
             throw 'Set the reviewed candidate commit before dispatching.'
           }
@@ -223,22 +222,33 @@ jobs:
             if ($old -ne $new) { throw "Native CLI $kind changed; compare the attached payloads." }
           }
 
-      - name: Test engines and Windows Explorer integration source
+      - name: Provision native engine fixtures and compile Explorer integration source
         working-directory: filee-source
-        timeout-minutes: 12
+        timeout-minutes: 6
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           ./build/fetch-engines.ps1 -Only rhwp,pandoc,7zip,exiftool,weasyprint
           ./build/build-explorer-menu.ps1
-          $env:FILEE_TEST_EXIFTOOL = Join-Path $PWD 'engines/exiftool/exiftool.exe'
-          foreach ($suite in 'Core', 'Cli', 'Platform', 'Engines', 'Setup') {
+          $exiftool = Join-Path $PWD 'engines/exiftool/exiftool.exe'
+          if (-not (Test-Path -LiteralPath $exiftool -PathType Leaf)) { throw 'Missing ExifTool test fixture.' }
+          "FILEE_TEST_EXIFTOOL=$exiftool" >> $env:GITHUB_ENV
+
+      - name: Test Core CLI Platform and Setup on Windows
+        working-directory: filee-source
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($suite in 'Core', 'Cli', 'Platform', 'Setup') {
             $testDir = Join-Path $env:EVIDENCE_FOLDER "test-$suite"
             dotnet test "tests/Filee.$suite.Tests/Filee.$suite.Tests.csproj" --no-build -c Release --results-directory $testDir --logger "trx;LogFileName=$suite.trx"
             [xml]$trx = Get-Content -LiteralPath (Join-Path $testDir "$suite.trx") -Raw
             $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
-            if (-not $c -or [int]$c.executed -le 0) { throw "No native suite tests executed: $suite." }
-            "$($suite): $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
+            if (-not $c -or [int]$c.executed -le 0 -or [int]$c.passed -le 0 -or [int]$c.failed -ne 0) {
+              throw "Missing successful native test coverage: $suite."
+            }
+            "$($suite): $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
           }
 
       - name: Prepare test result verifier
@@ -358,7 +368,6 @@ jobs:
               try {
                 Test-Desktop $env:CANDIDATE_FOLDER 'candidate'
                 $status.Candidate = 'settings opened and quit passed'
-                'DESKTOP_USABLE=true' >> $env:GITHUB_ENV
               } catch {
                 $status.Candidate = "failed: $_"
                 throw
@@ -367,6 +376,44 @@ jobs:
           } finally {
             $status | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'desktop-status.json')
           }
+
+      - name: Run complete native Engines suite with a dedicated time budget
+        working-directory: filee-source
+        timeout-minutes: 18
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $testDir = Join-Path $env:EVIDENCE_FOLDER 'test-Engines'
+          # Report each completed case; a stalled individual test gets a sequence log, not a process dump.
+          dotnet test tests/Filee.Engines.Tests/Filee.Engines.Tests.csproj --no-build -c Release --results-directory $testDir --logger 'trx;LogFileName=Engines.trx' --logger 'console;verbosity=normal' --blame-hang-timeout 4m --blame-hang-dump-type none
+          [xml]$trx = Get-Content -LiteralPath (Join-Path $testDir 'Engines.trx') -Raw
+          $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+          if (-not $c -or [int]$c.executed -le 0 -or [int]$c.passed -le 0 -or [int]$c.failed -ne 0) {
+            throw 'Missing successful native Engines test coverage.'
+          }
+          "Engines: $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
+
+      - name: Verify complete required native test evidence
+        id: coverage
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $required = @(
+            'test-Core/Core.trx',
+            'test-Cli/Cli.trx',
+            'test-Platform/Platform.trx',
+            'test-Setup/Setup.trx',
+            'tests-app-candidate/App-Candidate.trx',
+            'tests-app-ordinary/App-Ordinary.trx',
+            'test-Engines/Engines.trx'
+          )
+          foreach ($relative in $required) {
+            [xml]$trx = Get-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER $relative) -Raw
+            $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+            if (-not $c -or [int]$c.executed -le 0 -or [int]$c.passed -le 0 -or [int]$c.failed -ne 0) {
+              throw "No successful native test coverage: $relative."
+            }
+          }
+          'verified=true' >> $env:GITHUB_OUTPUT
 
       - name: Confirm repository still private before artifact upload
         id: privacy
@@ -390,60 +437,16 @@ jobs:
             ${{ env.EVIDENCE_FOLDER }}/*.json
             ${{ env.EVIDENCE_FOLDER }}/*.txt
             ${{ env.EVIDENCE_FOLDER }}/**/*.trx
+            ${{ env.EVIDENCE_FOLDER }}/test-Engines/**/Sequence_*.xml
           if-no-files-found: ignore
           retention-days: 1
 
       - name: Save tested unsigned ZIP privately
-        if: success() && steps.privacy.outputs.confirmed == 'true'
+        if: success() && steps.privacy.outputs.confirmed == 'true' && steps.coverage.outputs.verified == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Ferrilee-Windows-x64-unsigned
           path: ${{ env.CANDIDATE_ZIP }}
           compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
-
-      - name: Opportunistic same-binary eager/lazy toast memory samples
-        continue-on-error: true
-        if: success() && env.DESKTOP_USABLE == 'true'
-        timeout-minutes: 6
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $spent = [DateTime]::UtcNow - [DateTime]::Parse($env:JOB_START_UTC, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
-          if ($spent.TotalMinutes -ge 37) {
-            'Skipped optional A/B to keep the job within the 45-minute ceiling.' | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'toast-status.txt')
-            'TOAST_RESULT=true' >> $env:GITHUB_ENV
-            exit 0
-          }
-          . (Join-Path $env:RUNNER_TEMP 'ferrilee-desktop.ps1')
-          # Same exact extracted EXE; eager/lazy/lazy/eager with fresh profiles reduces warm-cache skew.
-          # 20-second hosted runner samples, not the real-drag or settled-memory benchmark.
-          Test-Desktop $env:CANDIDATE_FOLDER 'toast-a1-eager' $true $true
-          Test-Desktop $env:CANDIDATE_FOLDER 'toast-b1-lazy' $true $false
-          Test-Desktop $env:CANDIDATE_FOLDER 'toast-b2-lazy' $true $false
-          Test-Desktop $env:CANDIDATE_FOLDER 'toast-a2-eager' $true $true
-          'Four same-binary tray-mode starts tested. Figures describe this host and 20-second sampled windows only.' | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'toast-status.txt')
-          'TOAST_RESULT=true' >> $env:GITHUB_ENV
-
-      - name: Reconfirm private repository before optional sample upload
-        id: sampleprivacy
-        if: env.TOAST_RESULT == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          if ((gh api --hostname github.com "repos/$env:GITHUB_REPOSITORY" --jq '.private').Trim() -ne 'true') { throw 'Refusing to upload optional samples outside a private repository.' }
-          'confirmed=true' >> $env:GITHUB_OUTPUT
-
-      - name: Save optional same-binary samples privately
-        if: steps.sampleprivacy.outputs.confirmed == 'true' && env.TOAST_RESULT == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: windows-toast-ab
-          path: |
-            ${{ env.EVIDENCE_FOLDER }}/toast-*.json
-            ${{ env.EVIDENCE_FOLDER }}/toast-status.txt
           if-no-files-found: error
           retention-days: 1
