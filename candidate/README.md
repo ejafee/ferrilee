@@ -9,3 +9,4 @@ independent verified upstream checkout. No compiled prototype or release
 has changed. Native Windows parity and resource measurements are pending.
 
 - Isolate the portable candidate and its manual app-update channel.
+- Defer Windows toast startup, with `FILEE_EAGER_TOAST=1` as a diagnostic rollback.

@@ -24,6 +24,18 @@
         "tests/Filee.App.Tests/FerrileeCandidateUpdatesTests.cs",
         "tests/Filee.Core.Tests/FerrileeCandidatePortableTests.cs"
       ]
+    },
+    {
+      "file": "patches/0002-windows-lazy-toast.patch",
+      "sha256": "aa010b48a034c60316c81a68af5d54b4167ec419e9edf0eaab817473adda470d",
+      "status": "include",
+      "paths": [
+        "docs/Windows-Toast-Startup.md",
+        "src/Filee.App/App.axaml.cs",
+        "src/Filee.App/Services/WindowService.Toast.cs",
+        "src/Filee.App/Services/WindowService.cs",
+        "tests/Filee.App.Tests/DeferredToastTests.cs"
+      ]
     }
   ]
 }
