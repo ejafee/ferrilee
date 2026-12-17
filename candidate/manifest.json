@@ -60,6 +60,37 @@
       "paths": [
         "tests/Filee.App.Tests/PortableModeUiTests.cs"
       ]
+    },
+    {
+      "file": "patches/0006-localization-and-crop-overlay-assets.patch",
+      "sha256": "d6750fb50b6b9df763c122aa92dc169d82411450df7f868404a8679198af100a",
+      "status": "include",
+      "paths": [
+        "src/Filee.App/Assets/i18n/ar.json",
+        "src/Filee.App/Assets/i18n/bn-BD.json",
+        "src/Filee.App/Assets/i18n/de.json",
+        "src/Filee.App/Assets/i18n/es.json",
+        "src/Filee.App/Assets/i18n/fa.json",
+        "src/Filee.App/Assets/i18n/fr.json",
+        "src/Filee.App/Assets/i18n/hi.json",
+        "src/Filee.App/Assets/i18n/id.json",
+        "src/Filee.App/Assets/i18n/it.json",
+        "src/Filee.App/Assets/i18n/ja.json",
+        "src/Filee.App/Assets/i18n/ko.json",
+        "src/Filee.App/Assets/i18n/mn.json",
+        "src/Filee.App/Assets/i18n/ne.json",
+        "src/Filee.App/Assets/i18n/pl.json",
+        "src/Filee.App/Assets/i18n/pt-BR.json",
+        "src/Filee.App/Assets/i18n/pt-PT.json",
+        "src/Filee.App/Assets/i18n/ru.json",
+        "src/Filee.App/Assets/i18n/th.json",
+        "src/Filee.App/Assets/i18n/tr.json",
+        "src/Filee.App/Assets/i18n/uk.json",
+        "src/Filee.App/Assets/i18n/vi.json",
+        "src/Filee.App/Assets/i18n/zh-CN.json",
+        "src/Filee.App/Assets/i18n/zh-TW.json",
+        "tests/Filee.App.Tests/CropOverlayTests.cs"
+      ]
     }
   ]
 }
