@@ -28,7 +28,7 @@ Expected SHA-256: `1baddcdc4426e6e15051528adf082e50736249c619ad37066da202e3e5b93
 
 ## Checks and limitations
 
-Both [Windows x64 jobs](https://github.com/ejafee/ferrilee/actions/runs/50004778236) passed: **11,115 tests passed, 548 skipped, zero failed**. The run also verified CLI conversions, bundled-engine smoke checks, and opening and quitting Settings. Interactive Explorer drag-and-drop, shell integration, actual installer behavior, and Windows idle RAM are not verified. No Windows idle-memory or startup-speed savings are claimed.
+Both [Windows x64 jobs](https://github.com/ejafee/ferrilee/actions/runs/50004778236) passed: **11,115 tests passed and zero failed; some cases were skipped**. The run also verified CLI conversions, bundled-engine smoke checks, and opening and quitting Settings. Interactive Explorer drag-and-drop, shell integration, actual installer behavior, and Windows idle RAM are not verified. No Windows idle-memory or startup-speed savings are claimed.
 
 ## Build source
 
