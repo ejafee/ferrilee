@@ -44,6 +44,14 @@
       "paths": [
         "src/Filee.Engines/Magick/Apng.cs"
       ]
+    },
+    {
+      "file": "patches/0004-explicit-upstream-portable-fixtures.patch",
+      "sha256": "b50e024b3031b3f37a154d4f2aac4467983ed4d54b472fb52571576df8c3d5b8",
+      "status": "include",
+      "paths": [
+        "tests/Filee.Core.Tests/PortableModeTests.cs"
+      ]
     }
   ]
 }
