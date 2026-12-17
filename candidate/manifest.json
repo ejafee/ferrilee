@@ -52,6 +52,14 @@
       "paths": [
         "tests/Filee.Core.Tests/PortableModeTests.cs"
       ]
+    },
+    {
+      "file": "patches/0005-portable-ui-test-isolated-profile.patch",
+      "sha256": "336a547295e4cfb8995432050f8283cb4200b21b65963d46d8e4df1a9c8c6229",
+      "status": "include",
+      "paths": [
+        "tests/Filee.App.Tests/PortableModeUiTests.cs"
+      ]
     }
   ]
 }
