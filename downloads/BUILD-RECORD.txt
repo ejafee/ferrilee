@@ -1,0 +1,24 @@
+Ferrilee Windows x64 prototype: technical build record
+===================================================
+
+Target: x86_64-pc-windows-gnu
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+GNU ld (GNU Binutils) 2.44
+Cargo.lock SHA-256: ac880a44f7eb13af8a6d984dce56023a8f146495638632ab8657774ae2fcf09e
+Source paths remapped; linker timestamp disabled. Files are unsigned.
+No Explorer, tray integration or memory performance claims follow from these checks.
+
+Windows dependency archives checked against Cargo.lock: 38 (including build dependencies).
+
+ferrilee.exe — Windows console
+Size: 660992 bytes
+SHA-256: ba7a2a858a1a68c5eb9b7d965c75cfe00a9338064fe9fe3103599ab4a769185a
+PE32+ x64; ASLR, high-entropy VA and NX compatible.
+Imported DLLs: api-ms-win-core-synch-l1-2-0.dll, bcryptprimitives.dll, kernel32.dll, msvcrt.dll, ntdll.dll
+
+ferrilee-tray.exe — Windows GUI
+Size: 611840 bytes
+SHA-256: ca498f43b5b42174d444643229fb6259cb792166e74d6f56ca68b7e1c55cfae3
+PE32+ x64; ASLR, high-entropy VA and NX compatible.
+Imported DLLs: api-ms-win-core-synch-l1-2-0.dll, api-ms-win-core-winrt-error-l1-1-0.dll, bcryptprimitives.dll, combase.dll, gdi32.dll, kernel32.dll, msvcrt.dll, ntdll.dll, ole32.dll, oleaut32.dll, shell32.dll, user32.dll

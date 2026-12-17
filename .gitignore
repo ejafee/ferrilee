@@ -1,0 +1,8 @@
+/target/
+/demo-inputs/
+*.csv
+*.webp
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
