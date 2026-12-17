@@ -1,0 +1,396 @@
+# Draft. Set CANDIDATE_COMMIT to the reviewed overlay commit; do not put upstream workflows in the fork.
+name: Windows x64 parity
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ferrilee-windows-parity
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ejafee/ferrilee' && github.event.repository.private == true
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CANDIDATE_COMMIT: 'ca541ab9ed9d2bdfded0e47df4e4f3e34d140645'
+      UPSTREAM_COMMIT: c85d7a8846fbca556c258a0f047dd044bc5fd525
+      BASELINE_URL: https://github.com/KnifeLemon/Filee/releases/download/v2.6.0/Filee-2.6.0-win-Portable.zip
+      BASELINE_SHA256: 2ef292df94144f5951c81c5f8c1f8bb801a23f6b1ca04d5ec5c74f82c11d6d5f
+      DOTNET_SDK_PIN: '10.0.405'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: 'true'
+      AVALONIA_TELEMETRY_OPTOUT: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - name: Validate pinned input
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "JOB_START_UTC=$([DateTime]::UtcNow.ToString('o'))" >> $env:GITHUB_ENV
+          if ($env:CANDIDATE_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:CANDIDATE_COMMIT -eq ('0' * 40)) {
+            throw 'Set the reviewed candidate commit before dispatching.'
+          }
+
+      - name: Checkout reviewed overlay
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ejafee/ferrilee
+          ref: ${{ env.CANDIDATE_COMMIT }}
+          path: overlay
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout exact Filee v2.6.0 source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: KnifeLemon/Filee
+          ref: ${{ env.UPSTREAM_COMMIT }}
+          path: filee-source
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify checkout and apply reviewed overlay
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git -C overlay rev-parse HEAD).Trim() -ne $env:CANDIDATE_COMMIT) { throw 'Overlay SHA mismatch.' }
+          if ((git -C filee-source rev-parse HEAD).Trim() -ne $env:UPSTREAM_COMMIT) { throw 'Upstream SHA mismatch.' }
+          $inventory = Join-Path $PWD 'overlay/candidate'
+          $manifest = Get-Content -LiteralPath (Join-Path $inventory 'manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.upstream.commit -cne $env:UPSTREAM_COMMIT) { throw 'Overlay manifest does not match the pinned upstream commit.' }
+          if ($manifest.upstream.tree -cne (git -C filee-source rev-parse 'HEAD^{tree}').Trim()) { throw 'Overlay manifest upstream tree mismatch.' }
+          $entries = @($manifest.patches)
+          $files = @(Get-ChildItem -LiteralPath (Join-Path $inventory 'patches') -Filter '*.patch' -File -Force | Sort-Object Name)
+          if ($entries.Count -eq 0 -or $entries.Count -ne $files.Count) { throw 'Overlay patch count differs from manifest.' }
+          for ($i = 0; $i -lt $entries.Count; $i++) {
+            $entry = $entries[$i]
+            $file = $files[$i]
+            $prefix = ($i + 1).ToString('D4')
+            if ($file.Name -cnotmatch "^$prefix-[a-z0-9._-]+\.patch$" -or $entry.file -cne "patches/$($file.Name)") {
+              throw "Overlay patch name/order mismatch at $prefix."
+            }
+            if ($entry.status -cne 'include' -or $entry.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+              throw "Invalid overlay patch record: $($file.Name)."
+            }
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $entry.sha256) {
+              throw "Overlay patch checksum mismatch: $($file.Name)."
+            }
+          }
+          foreach ($file in $files) {
+            git -C filee-source apply --check --whitespace=error -- $file.FullName
+            git -C filee-source apply --whitespace=error -- $file.FullName
+          }
+          git -C filee-source diff --check
+
+      - name: Install official .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '10.0.405'
+          skip-lts-prepass: true
+
+      - name: Require the exact installed SDK
+        working-directory: filee-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Local CI checkout only: prevent upstream's latestFeature policy from picking a runner-wide newer SDK.
+          @{ sdk = @{ version = $env:DOTNET_SDK_PIN; rollForward = 'disable'; allowPrerelease = $false } } |
+            ConvertTo-Json -Depth 3 | Set-Content -LiteralPath 'global.json'
+          if ((dotnet --version).Trim() -ne $env:DOTNET_SDK_PIN) { throw 'Unexpected .NET SDK.' }
+
+      - name: Extract verified upstream Windows portable baseline
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $baselineZip = Join-Path $env:RUNNER_TEMP 'Filee-2.6.0-win-Portable.zip'
+          $baseline = Join-Path $env:RUNNER_TEMP 'upstream-baseline'
+          Invoke-WebRequest -Uri $env:BASELINE_URL -OutFile $baselineZip -TimeoutSec 300 -MaximumRetryCount 2 -RetryIntervalSec 3
+          if ((Get-FileHash -LiteralPath $baselineZip -Algorithm SHA256).Hash -ne $env:BASELINE_SHA256) {
+            throw 'Upstream portable SHA-256 mismatch; nothing will be extracted or executed.'
+          }
+          Expand-Archive -LiteralPath $baselineZip -DestinationPath $baseline
+          foreach ($f in 'Filee.exe', 'filee-cli.exe', 'filee.portable', 'cli/filee.cmd', 'engines/rhwp/rhwp.exe', 'engines/7zip/7z.exe', 'vcruntime140.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $baseline $f) -PathType Leaf)) { throw "Baseline missing $f." }
+          }
+          "BASELINE_ZIP=$baselineZip" >> $env:GITHUB_ENV
+          "BASELINE_FOLDER=$baseline" >> $env:GITHUB_ENV
+          "CANDIDATE_FOLDER=$(Join-Path $env:RUNNER_TEMP 'Ferrilee-Windows-x64')" >> $env:GITHUB_ENV
+          "EVIDENCE_FOLDER=$(Join-Path $env:RUNNER_TEMP 'evidence')" >> $env:GITHUB_ENV
+
+      - name: Fetch exact fonts
+        working-directory: filee-source
+        timeout-minutes: 5
+        run: ./build/fetch-fonts.ps1
+
+      - name: Build source and test projects
+        working-directory: filee-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet --version
+          dotnet build Filee.slnx -c Release -m:2 -nr:false -p:FerrileeCandidate=true -p:FileeRelease=false
+
+      - name: Stage unsigned Windows candidate portable
+        working-directory: filee-source
+        timeout-minutes: 16
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $stage = Join-Path $env:RUNNER_TEMP 'candidate-stage'
+          $evidence = $env:EVIDENCE_FOLDER
+          New-Item -ItemType Directory -Path $stage, $evidence -Force | Out-Null
+          foreach ($project in 'src/Filee.App/Filee.App.csproj', 'src/Filee.Cli/Filee.Cli.csproj') {
+            dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:FerrileeCandidate=true -p:FileeRelease=false -o $stage
+          }
+          # Match upstream's own portable publish: discard only third-party native lib*.pdb; leave managed diagnostics.
+          Get-ChildItem -LiteralPath $stage -File -Filter 'lib*.pdb' | Remove-Item -Force
+          New-Item -ItemType Directory -Path (Join-Path $stage 'cli') -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:BASELINE_FOLDER 'cli/filee.cmd') -Destination (Join-Path $stage 'cli/filee.cmd')
+          Copy-Item -LiteralPath (Join-Path $env:BASELINE_FOLDER 'engines') -Destination $stage -Recurse
+          # Same unchanged licensed C++ redist files as the baseline. Nothing is registered with the host OS.
+          $redist = @(Get-ChildItem -LiteralPath $env:BASELINE_FOLDER -File | Where-Object { $_.Name -match '^(concrt140|msvcp140.*|vcamp140|vccorlib140|vcruntime140.*)\.dll$' })
+          if ($redist.Count -eq 0) { throw 'Pinned baseline has no expected Visual C++ runtime files.' }
+          foreach ($f in $redist) { Copy-Item -LiteralPath $f.FullName -Destination $stage }
+          Set-Content -LiteralPath (Join-Path $stage 'filee.portable') -Value '' -NoNewline
+          Copy-Item -LiteralPath 'LICENSE', 'THIRD-PARTY-NOTICES.md' -Destination $stage
+          'Portable app only. Does not register Explorer or startup entries; original official Filee MSIX/installer/updater identity is not bundled. The Explorer gesture remains a separate manual test.' | Set-Content -LiteralPath (Join-Path $stage 'PORTABLE-SCOPE.txt')
+          foreach ($f in 'Filee.exe', 'filee-cli.exe', 'filee.portable', 'engines/rhwp/rhwp.exe', 'engines/7zip/7z.exe', 'vcruntime140.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $stage $f) -PathType Leaf)) { throw "Candidate missing $f." }
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'Ferrilee-Windows-x64-unsigned.zip'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath (Join-Path $evidence 'SHA256SUMS.txt')
+          "Candidate commit $env:CANDIDATE_COMMIT; baseline source $env:UPSTREAM_COMMIT; upstream ZIP SHA-256 $env:BASELINE_SHA256; $(dotnet --version)" | Set-Content -LiteralPath (Join-Path $evidence 'BUILD.txt')
+          "CANDIDATE_ZIP=$zip" >> $env:GITHUB_ENV
+
+      - name: Extract exact hashed candidate ZIP for every app smoke test
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = Get-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'SHA256SUMS.txt') -Raw
+          $record = [Regex]::Match($manifest, '^([0-9a-f]{64})  Ferrilee-Windows-x64-unsigned\.zip\s*$')
+          if (-not $record.Success) { throw 'Invalid candidate checksum record.' }
+          $want = $record.Groups[1].Value
+          if ((Get-FileHash -LiteralPath $env:CANDIDATE_ZIP).Hash -ne $want) { throw 'Candidate ZIP checksum mismatch.' }
+          if (Test-Path -LiteralPath $env:CANDIDATE_FOLDER) { throw 'Candidate smoke requires fresh extraction.' }
+          Expand-Archive -LiteralPath $env:CANDIDATE_ZIP -DestinationPath $env:CANDIDATE_FOLDER
+          foreach ($f in 'Filee.exe', 'filee-cli.exe', 'filee.portable', 'cli/filee.cmd', 'engines/rhwp/rhwp.exe', 'engines/7zip/7z.exe', 'vcruntime140.dll') {
+            if (-not (Test-Path -LiteralPath (Join-Path $env:CANDIDATE_FOLDER $f) -PathType Leaf)) { throw "Extracted candidate missing $f." }
+          }
+
+      - name: Compare native CLI and bundled engines
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          function Test-Pack([string]$package, [string]$name) {
+            $temp = Join-Path $env:RUNNER_TEMP "$name-cli"
+            New-Item -ItemType Directory -Path $temp -Force | Out-Null
+            $env:FILEE_DATA_DIR = Join-Path $temp 'data'
+            $cli = Join-Path $package 'filee-cli.exe'
+            & $cli version
+            & $cli formats --json | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "$name-formats.json")
+            & $cli presets --json | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "$name-presets.json")
+            & $cli engines --json | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "$name-engines.json")
+            & (Join-Path $package 'engines/rhwp/rhwp.exe') --version
+            & (Join-Path $package 'engines/7zip/7z.exe') i | Out-Null
+            $source = Join-Path $temp 'sample.txt'
+            'Filee 한글 conversion smoke test' | Set-Content -LiteralPath $source -Encoding utf8NoBOM
+            foreach ($format in 'hwpx', 'hwp', 'pdf') {
+              $dest = Join-Path $temp $format
+              & $cli convert $source --to $format -o $dest --json | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "$name-$format.json")
+              $source = Join-Path $dest "sample.$format"
+              if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or (Get-Item -LiteralPath $source).Length -eq 0) {
+                throw "$name did not write $format."
+              }
+            }
+            if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($source), 0, 5) -ne '%PDF-') {
+              throw "$name's bundled rhwp did not write a PDF."
+            }
+          }
+          Test-Pack $env:BASELINE_FOLDER 'upstream'
+          Test-Pack $env:CANDIDATE_FOLDER 'candidate'
+          foreach ($kind in 'formats', 'presets') {
+            $old = (Get-FileHash -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "upstream-$kind.json")).Hash
+            $new = (Get-FileHash -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "candidate-$kind.json")).Hash
+            if ($old -ne $new) { throw "Native CLI $kind changed; compare the attached payloads." }
+          }
+
+      - name: Test engines and Windows Explorer integration source
+        working-directory: filee-source
+        timeout-minutes: 12
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./build/fetch-engines.ps1 -Only rhwp,pandoc,7zip,exiftool,weasyprint
+          ./build/build-explorer-menu.ps1
+          $env:FILEE_TEST_EXIFTOOL = Join-Path $PWD 'engines/exiftool/exiftool.exe'
+          foreach ($suite in 'Core', 'Cli', 'Platform', 'Engines', 'Setup') {
+            $testDir = Join-Path $env:EVIDENCE_FOLDER "test-$suite"
+            dotnet test "tests/Filee.$suite.Tests/Filee.$suite.Tests.csproj" --no-build -c Release --results-directory $testDir --logger "trx;LogFileName=$suite.trx"
+            [xml]$trx = Get-Content -LiteralPath (Join-Path $testDir "$suite.trx") -Raw
+            $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+            if (-not $c -or [int]$c.executed -le 0) { throw "No native suite tests executed: $suite." }
+            "$($suite): $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
+          }
+
+      - name: Test headless Avalonia UI
+        working-directory: filee-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app'
+          dotnet test tests/Filee.App.Tests --no-build -c Release --blame-crash --blame-hang-timeout 5m --results-directory $testDir --logger 'trx;LogFileName=App.trx'
+          [xml]$trx = Get-Content -LiteralPath (Join-Path $testDir 'App.trx') -Raw
+          $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+          if (-not $c -or [int]$c.executed -le 0) { throw 'No headless UI tests executed.' }
+          "App: $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
+
+      - name: Native desktop Settings and graceful exit smoke
+        timeout-minutes: 4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $helper = Join-Path $env:RUNNER_TEMP 'ferrilee-desktop.ps1'
+          @'
+          function Test-Desktop([string]$folder, [string]$name, [bool]$background = $false, [bool]$eager = $false) {
+            $profile = Join-Path $env:RUNNER_TEMP "$name-desktop"
+            New-Item -ItemType Directory -Path $profile -Force | Out-Null
+            $env:FILEE_DATA_DIR = $profile
+            $env:FILEE_EAGER_TOAST = if ($eager) { '1' } else { $null }
+            $app = Join-Path $folder 'Filee.exe'
+            $opts = @($(if ($background) { '--background' } else { '--settings' }), '--install-engines=', '--context-menu=off', '--start-with-system=off')
+            $history = [Collections.Generic.List[object]]::new()
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $app -WorkingDirectory $folder -PassThru -ArgumentList $opts -RedirectStandardOutput (Join-Path $env:EVIDENCE_FOLDER "$name-startup.txt") -RedirectStandardError (Join-Path $env:EVIDENCE_FOLDER "$name-startup.err.txt")
+            try {
+              $seenWindow = $false
+              for ($i = 0; $i -lt 20; $i++) {
+                Start-Sleep -Seconds 1
+                $p.Refresh()
+                if ($p.HasExited) { throw "$name exited before startup smoke ($($p.ExitCode))." }
+                if ($p.MainWindowHandle -ne 0) { $seenWindow = $true }
+                $history.Add([pscustomobject]@{ Seconds = [Math]::Round($timer.Elapsed.TotalSeconds, 3); WorkingSetBytes = $p.WorkingSet64; PrivateBytes = $p.PrivateMemorySize64; CpuSeconds = $p.TotalProcessorTime.TotalSeconds; MainWindowObserved = $seenWindow })
+              }
+              if (-not $background -and -not $seenWindow) { throw "$name started but never exposed an interactive settings window." }
+              $quit = Start-Process -FilePath $app -WorkingDirectory $folder -PassThru -ArgumentList '--quit'
+              try {
+                if (-not $quit.WaitForExit(30000) -or $quit.ExitCode -ne 0) { throw "$name --quit did not complete." }
+                if (-not $p.WaitForExit(30000) -or $p.ExitCode -ne 0) { throw "$name did not stop cleanly." }
+              } finally { if (-not $quit.HasExited) { Stop-Process -InputObject $quit -Force } }
+            } finally {
+              [pscustomobject]@{ ExecutableSHA256 = (Get-FileHash -LiteralPath $app).Hash; BackgroundRequested = $background; EagerToast = $eager; Samples = $history.ToArray() } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER "$name-startup.json")
+              $env:FILEE_EAGER_TOAST = $null
+              if (-not $p.HasExited) { Stop-Process -InputObject $p -Force }
+            }
+          }
+          '@ | Set-Content -LiteralPath $helper
+          . $helper
+          $status = [ordered]@{ Upstream = 'not verified'; Candidate = 'not verified'; ExplorerGesture = 'manual check required'; Installer = 'not tested' }
+          try {
+            try {
+              Test-Desktop $env:BASELINE_FOLDER 'upstream'
+              $status.Upstream = 'settings opened and quit passed'
+            } catch {
+              Write-Warning "Upstream desktop startup did not pass on this runner; no GUI parity claim."
+              $status.Upstream = "not verified: $_"
+            }
+            if ($status.Upstream -eq 'settings opened and quit passed') {
+              try {
+                Test-Desktop $env:CANDIDATE_FOLDER 'candidate'
+                $status.Candidate = 'settings opened and quit passed'
+                'DESKTOP_USABLE=true' >> $env:GITHUB_ENV
+              } catch {
+                $status.Candidate = "failed: $_"
+                throw
+              }
+            }
+          } finally {
+            $status | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'desktop-status.json')
+          }
+
+      - name: Confirm repository still private before artifact upload
+        id: privacy
+        if: always() && env.EVIDENCE_FOLDER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((gh api --hostname github.com "repos/$env:GITHUB_REPOSITORY" --jq '.private').Trim() -ne 'true') { throw 'Refusing to upload artifacts outside a private repository.' }
+          'confirmed=true' >> $env:GITHUB_OUTPUT
+
+      - name: Save bounded Windows QA evidence
+        if: always() && steps.privacy.outputs.confirmed == 'true' && env.EVIDENCE_FOLDER != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-parity-evidence
+          path: |
+            ${{ env.EVIDENCE_FOLDER }}/BUILD.txt
+            ${{ env.EVIDENCE_FOLDER }}/SHA256SUMS.txt
+            ${{ env.EVIDENCE_FOLDER }}/*.json
+            ${{ env.EVIDENCE_FOLDER }}/*.txt
+            ${{ env.EVIDENCE_FOLDER }}/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Save tested unsigned ZIP privately
+        if: success() && steps.privacy.outputs.confirmed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Ferrilee-Windows-x64-unsigned
+          path: ${{ env.CANDIDATE_ZIP }}
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+
+      - name: Opportunistic same-binary eager/lazy toast memory samples
+        continue-on-error: true
+        if: success() && env.DESKTOP_USABLE == 'true'
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $spent = [DateTime]::UtcNow - [DateTime]::Parse($env:JOB_START_UTC, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+          if ($spent.TotalMinutes -ge 37) {
+            'Skipped optional A/B to keep the job within the 45-minute ceiling.' | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'toast-status.txt')
+            'TOAST_RESULT=true' >> $env:GITHUB_ENV
+            exit 0
+          }
+          . (Join-Path $env:RUNNER_TEMP 'ferrilee-desktop.ps1')
+          # Same exact extracted EXE; eager/lazy/lazy/eager with fresh profiles reduces warm-cache skew.
+          # 20-second hosted runner samples, not the real-drag or settled-memory benchmark.
+          Test-Desktop $env:CANDIDATE_FOLDER 'toast-a1-eager' $true $true
+          Test-Desktop $env:CANDIDATE_FOLDER 'toast-b1-lazy' $true $false
+          Test-Desktop $env:CANDIDATE_FOLDER 'toast-b2-lazy' $true $false
+          Test-Desktop $env:CANDIDATE_FOLDER 'toast-a2-eager' $true $true
+          'Four same-binary tray-mode starts tested. Figures describe this host and 20-second sampled windows only.' | Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'toast-status.txt')
+          'TOAST_RESULT=true' >> $env:GITHUB_ENV
+
+      - name: Reconfirm private repository before optional sample upload
+        id: sampleprivacy
+        if: env.TOAST_RESULT == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((gh api --hostname github.com "repos/$env:GITHUB_REPOSITORY" --jq '.private').Trim() -ne 'true') { throw 'Refusing to upload optional samples outside a private repository.' }
+          'confirmed=true' >> $env:GITHUB_OUTPUT
+
+      - name: Save optional same-binary samples privately
+        if: steps.sampleprivacy.outputs.confirmed == 'true' && env.TOAST_RESULT == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-toast-ab
+          path: |
+            ${{ env.EVIDENCE_FOLDER }}/toast-*.json
+            ${{ env.EVIDENCE_FOLDER }}/toast-status.txt
+          if-no-files-found: error
+          retention-days: 1
