@@ -1,4 +1,4 @@
-# Draft. Set CANDIDATE_COMMIT to the reviewed overlay commit; do not put upstream workflows in the fork.
+# Set CANDIDATE_COMMIT to the reviewed overlay commit; do not put upstream workflows in the fork.
 name: Windows x64 parity
 on:
   workflow_dispatch:
@@ -7,36 +7,44 @@ permissions:
 concurrency:
   group: ferrilee-windows-parity
   cancel-in-progress: false
+defaults:
+  run:
+    shell: pwsh
+env:
+  CANDIDATE_COMMIT: '13beadfaaeba6c673b17c06087826db21bf4244b'
+  UPSTREAM_COMMIT: c85d7a8846fbca556c258a0f047dd044bc5fd525
+  BASELINE_URL: https://github.com/KnifeLemon/Filee/releases/download/v2.6.0/Filee-2.6.0-win-Portable.zip
+  BASELINE_SHA256: 2ef292df94144f5951c81c5f8c1f8bb801a23f6b1ca04d5ec5c74f82c11d6d5f
+  DOTNET_SDK_PIN: '10.0.405'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: 'true'
+  AVALONIA_TELEMETRY_OPTOUT: '1'
+  MSBUILDDISABLENODEREUSE: '1'
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
 jobs:
   verify:
     if: github.repository == 'ejafee/ferrilee' && github.event.repository.private == true
     runs-on: windows-2025
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      CANDIDATE_COMMIT: '179d364ee848db89e9f42f145d0c21bcd717deb1'
-      UPSTREAM_COMMIT: c85d7a8846fbca556c258a0f047dd044bc5fd525
-      BASELINE_URL: https://github.com/KnifeLemon/Filee/releases/download/v2.6.0/Filee-2.6.0-win-Portable.zip
-      BASELINE_SHA256: 2ef292df94144f5951c81c5f8c1f8bb801a23f6b1ca04d5ec5c74f82c11d6d5f
-      DOTNET_SDK_PIN: '10.0.405'
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DOTNET_NOLOGO: 'true'
-      AVALONIA_TELEMETRY_OPTOUT: '1'
-      MSBUILDDISABLENODEREUSE: '1'
-      GIT_CONFIG_COUNT: '1'
-      GIT_CONFIG_KEY_0: core.autocrlf
-      GIT_CONFIG_VALUE_0: 'false'
+    timeout-minutes: 105
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: Validate pinned input
+      - &validate_inputs
+        name: Validate pinned input
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:CANDIDATE_COMMIT -notmatch '^[0-9a-f]{40}$' -or $env:CANDIDATE_COMMIT -eq ('0' * 40)) {
             throw 'Set the reviewed candidate commit before dispatching.'
           }
+          $evidence = Join-Path $env:RUNNER_TEMP 'evidence'
+          New-Item -ItemType Directory -Path $evidence -Force | Out-Null
+          "EVIDENCE_FOLDER=$evidence" >> $env:GITHUB_ENV
 
-      - name: Checkout reviewed overlay
+      - &checkout_overlay
+        name: Checkout reviewed overlay
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ejafee/ferrilee
@@ -45,7 +53,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Checkout exact Filee v2.6.0 source
+      - &checkout_baseline
+        name: Checkout exact Filee v2.6.0 source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: KnifeLemon/Filee
@@ -54,7 +63,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Verify checkout and apply reviewed overlay
+      - &apply_overlay
+        name: Verify checkout and apply reviewed overlay
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -87,13 +97,15 @@ jobs:
           }
           git -C filee-source diff --check
 
-      - name: Install official .NET SDK
+      - &install_sdk
+        name: Install official .NET SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: '10.0.405'
           skip-lts-prepass: true
 
-      - name: Require the exact installed SDK
+      - &pin_sdk
+        name: Require the exact installed SDK
         working-directory: filee-source
         run: |
           $ErrorActionPreference = 'Stop'
@@ -120,9 +132,9 @@ jobs:
           "BASELINE_ZIP=$baselineZip" >> $env:GITHUB_ENV
           "BASELINE_FOLDER=$baseline" >> $env:GITHUB_ENV
           "CANDIDATE_FOLDER=$(Join-Path $env:RUNNER_TEMP 'Ferrilee-Windows-x64')" >> $env:GITHUB_ENV
-          "EVIDENCE_FOLDER=$(Join-Path $env:RUNNER_TEMP 'evidence')" >> $env:GITHUB_ENV
 
-      - name: Fetch exact fonts
+      - &fetch_fonts
+        name: Fetch exact fonts
         working-directory: filee-source
         timeout-minutes: 5
         run: ./build/fetch-fonts.ps1
@@ -222,17 +234,25 @@ jobs:
             if ($old -ne $new) { throw "Native CLI $kind changed; compare the attached payloads." }
           }
 
-      - name: Provision native engine fixtures and compile Explorer integration source
+      - &native_fixtures
+        name: Provision native engine fixtures
         working-directory: filee-source
         timeout-minutes: 6
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           ./build/fetch-engines.ps1 -Only rhwp,pandoc,7zip,exiftool,weasyprint
-          ./build/build-explorer-menu.ps1
           $exiftool = Join-Path $PWD 'engines/exiftool/exiftool.exe'
           if (-not (Test-Path -LiteralPath $exiftool -PathType Leaf)) { throw 'Missing ExifTool test fixture.' }
           "FILEE_TEST_EXIFTOOL=$exiftool" >> $env:GITHUB_ENV
+
+      - name: Compile Explorer integration source
+        working-directory: filee-source
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./build/build-explorer-menu.ps1
 
       - name: Test Core CLI Platform and Setup on Windows
         working-directory: filee-source
@@ -251,7 +271,8 @@ jobs:
             "$($suite): $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
           }
 
-      - name: Prepare test result verifier
+      - &prepare_trx_assertion
+        name: Prepare test result verifier
         run: |
           $ErrorActionPreference = 'Stop'
           @'
@@ -294,27 +315,6 @@ jobs:
           $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app-candidate'
           dotnet test tests/Filee.App.Tests --no-build -c Release --blame-crash --blame-hang-timeout 5m --filter $filter --results-directory $testDir --logger 'trx;LogFileName=App-Candidate.trx'
           Assert-AppSuite (Join-Path $testDir 'App-Candidate.trx') 'candidate' $candidateSuites
-
-      - name: Test full headless Avalonia suite in ordinary Filee mode
-        working-directory: filee-source
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          . (Join-Path $env:RUNNER_TEMP 'assert-app-suite.ps1')
-          # Original updater tests are only meaningful with the original updater explicitly present.
-          # The isolated root separates bin+obj including every ProjectReference; no candidate binary is overwritten.
-          $ordinaryArtifacts = Join-Path $PWD.Path 'build/.cache/ferrilee-ci-ordinary-app'
-          if (Test-Path -LiteralPath $ordinaryArtifacts) { throw 'Ordinary mode requires a fresh artifacts directory.' }
-          $project = 'tests/Filee.App.Tests/Filee.App.Tests.csproj'
-          dotnet build $project -c Release -m:2 -nr:false --artifacts-path $ordinaryArtifacts -p:FerrileeCandidate=false -p:FileeRelease=false
-          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app-ordinary'
-          dotnet test $project --no-build -c Release --artifacts-path $ordinaryArtifacts --blame-crash --blame-hang-timeout 5m --results-directory $testDir --logger 'trx;LogFileName=App-Ordinary.trx'
-          Assert-AppSuite (Join-Path $testDir 'App-Ordinary.trx') 'ordinary' @(
-            'Filee.App.Tests.UpdateServiceTests',
-            'Filee.App.Tests.UpdateServiceSignatureTests',
-            'Filee.App.Tests.UpdateServiceMirrorTests',
-            'Filee.App.Tests.PortableModeUiTests'
-          )
 
       - name: Native desktop Settings and graceful exit smoke
         timeout-minutes: 4
@@ -393,7 +393,7 @@ jobs:
           }
           "Engines: $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
 
-      - name: Verify complete required native test evidence
+      - name: Verify required candidate-job native test evidence
         id: coverage
         run: |
           $ErrorActionPreference = 'Stop'
@@ -403,7 +403,6 @@ jobs:
             'test-Platform/Platform.trx',
             'test-Setup/Setup.trx',
             'tests-app-candidate/App-Candidate.trx',
-            'tests-app-ordinary/App-Ordinary.trx',
             'test-Engines/Engines.trx'
           )
           foreach ($relative in $required) {
@@ -415,7 +414,8 @@ jobs:
           }
           'verified=true' >> $env:GITHUB_OUTPUT
 
-      - name: Confirm repository still private before artifact upload
+      - &check_private
+        name: Confirm repository still private before artifact upload
         id: privacy
         if: always() && env.EVIDENCE_FOLDER != ''
         env:
@@ -441,12 +441,158 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+      # Keep the executable ZIP on this runner until the other job passes.
+      # A staging artifact would be downloadable before both jobs pass.
+      - name: Require ordinary App success in this exact run attempt
+        id: ordinary_gate
+        timeout-minutes: 66
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $run = $env:GITHUB_RUN_ID
+          $attempt = $env:GITHUB_RUN_ATTEMPT
+          $head = $env:GITHUB_SHA
+          if ($run -cnotmatch '^[1-9][0-9]*$' -or $attempt -cnotmatch '^[1-9][0-9]*$' -or $head -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Missing or invalid workflow run ID, attempt or revision.'
+          }
+          $repoRun = "repos/$env:GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt"
+          $apiVersion = 'X-GitHub-Api-Version: 2026-03-10'
+          $metadata = gh api --hostname github.com -H $apiVersion $repoRun | Out-String | ConvertFrom-Json
+          if ([string]$metadata.id -cne $run -or [string]$metadata.run_attempt -cne $attempt -or
+              [string]$metadata.head_sha -cne $head -or [string]$metadata.path -cne '.github/workflows/windows-parity.yml') {
+            throw 'Exact workflow run attempt does not match this workflow and revision.'
+          }
+          $endpoint = "$repoRun/jobs?per_page=100"
+          $wait = [Diagnostics.Stopwatch]::StartNew()
+          # Cover ordinary-job scheduling skew, without holding a Windows runner indefinitely.
+          $lastState = ''
+          while ($wait.Elapsed -lt [TimeSpan]::FromMinutes(64)) {
+            $raw = gh api --hostname github.com -H $apiVersion $endpoint
+            $response = ($raw -join "`n") | ConvertFrom-Json
+            if ($response.jobs -isnot [array] -or ($response.total_count -isnot [Int32] -and $response.total_count -isnot [Int64]) -or $response.total_count -ne $response.jobs.Count) {
+              throw 'Missing, malformed or paginated job list; refusing to publish.'
+            }
+            $ordinaryMatches = @($response.jobs | Where-Object { $_.name -ceq 'Ordinary App (Windows x64)' })
+            if ($ordinaryMatches.Count -ne 1) { throw "Expected exactly one ordinary App job in this run attempt; got $($ordinaryMatches.Count)." }
+            $job = $ordinaryMatches[0]
+            # GitHub scopes the collection by attempt. The documented job shape can omit run_attempt.
+            $jobAttempt = $job.PSObject.Properties['run_attempt']
+            if ([string]$job.run_id -cne $run -or [string]$job.head_sha -cne $head -or [long]$job.id -le 0 -or
+                ($null -ne $jobAttempt -and [string]$jobAttempt.Value -cne $attempt)) {
+              throw 'Ordinary App job identity does not match this run attempt and revision.'
+            }
+            $state = [string]$job.status
+            if ($state -cne $lastState) {
+              Write-Host "Ordinary App job $($job.id): $state."
+              $lastState = $state
+            }
+            if ($state -ceq 'completed') {
+              if ($job.conclusion -cne 'success') {
+                throw "Ordinary App job concluded '$($job.conclusion)'; no unsigned ZIP will be uploaded."
+              }
+              $coverage = @($job.steps | Where-Object { $_.name -ceq 'Verify ordinary App coverage' })
+              if ($coverage.Count -ne 1 -or $coverage[0].status -cne 'completed' -or $coverage[0].conclusion -cne 'success') {
+                throw 'Ordinary App completed without its expected successful coverage step.'
+              }
+              "Ordinary App: successful job $($job.id) (run $run, attempt $attempt)." >> $env:GITHUB_STEP_SUMMARY
+              'verified=true' >> $env:GITHUB_OUTPUT
+              return
+            }
+            if ($state -cnotin 'queued', 'in_progress', 'waiting', 'pending', 'requested' -or -not [string]::IsNullOrEmpty([string]$job.conclusion)) {
+              throw "Unexpected ordinary App job state '$state'; refusing to publish."
+            }
+            Start-Sleep -Seconds 20
+          }
+          throw 'Timed out awaiting the ordinary App job for this attempt; no unsigned ZIP will be uploaded.'
+
+      - name: Reconfirm private release destination and candidate ZIP integrity
+        id: release_privacy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((gh api --hostname github.com "repos/$env:GITHUB_REPOSITORY" --jq '.private').Trim() -ne 'true') { throw 'Refusing to upload artifacts outside a private repository.' }
+          $manifest = Get-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'SHA256SUMS.txt') -Raw
+          $record = [Regex]::Match($manifest, '^([0-9a-f]{64})  Ferrilee-Windows-x64-unsigned\.zip\s*$')
+          if (-not $record.Success -or (Get-FileHash -LiteralPath $env:CANDIDATE_ZIP -Algorithm SHA256).Hash -ne $record.Groups[1].Value) {
+            throw 'Candidate ZIP changed after validation.'
+          }
+          'confirmed=true' >> $env:GITHUB_OUTPUT
+
       - name: Save tested unsigned ZIP privately
-        if: success() && steps.privacy.outputs.confirmed == 'true' && steps.coverage.outputs.verified == 'true'
+        if: success() && steps.privacy.outputs.confirmed == 'true' && steps.coverage.outputs.verified == 'true' && steps.ordinary_gate.outputs.verified == 'true' && steps.release_privacy.outputs.confirmed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Ferrilee-Windows-x64-unsigned
           path: ${{ env.CANDIDATE_ZIP }}
           compression-level: 0
           if-no-files-found: error
+          retention-days: 1
+
+  ordinary_app:
+    name: Ordinary App (Windows x64)
+    if: github.repository == 'ejafee/ferrilee' && github.event.repository.private == true
+    runs-on: windows-2025
+    timeout-minutes: 69
+    steps:
+      - *validate_inputs
+      - *checkout_overlay
+      - *checkout_baseline
+      - *apply_overlay
+      - *install_sdk
+      - *pin_sdk
+      - *fetch_fonts
+      - *native_fixtures
+      - *prepare_trx_assertion
+
+      - name: Build just ordinary Filee and its App tests
+        working-directory: filee-source
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # A separate runner already isolates bin/obj from the candidate. Preserve the
+          # upstream output layout for App tests that locate checkout resources.
+          dotnet build tests/Filee.App.Tests/Filee.App.Tests.csproj -c Release -m:2 -nr:false -p:FerrileeCandidate=false -p:FileeRelease=false
+          "Candidate source $env:CANDIDATE_COMMIT; baseline source $env:UPSTREAM_COMMIT; ordinary App; SDK $(dotnet --version)" |
+            Set-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'BUILD.txt')
+
+      - name: Test full headless Avalonia suite in ordinary Filee mode
+        working-directory: filee-source
+        timeout-minutes: 56
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app-ordinary'
+          dotnet test tests/Filee.App.Tests/Filee.App.Tests.csproj --no-build -c Release --blame-crash --blame-crash-dump-type mini --blame-hang-timeout 5m --blame-hang-dump-type none --results-directory $testDir --logger 'trx;LogFileName=App-Ordinary.trx' --logger 'console;verbosity=normal'
+
+      - name: Verify ordinary App coverage
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . (Join-Path $env:RUNNER_TEMP 'assert-app-suite.ps1')
+          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app-ordinary'
+          Assert-AppSuite (Join-Path $testDir 'App-Ordinary.trx') 'ordinary' @(
+            'Filee.App.Tests.UpdateServiceTests',
+            'Filee.App.Tests.UpdateServiceSignatureTests',
+            'Filee.App.Tests.UpdateServiceMirrorTests',
+            'Filee.App.Tests.PortableModeUiTests'
+          )
+          Get-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt') >> $env:GITHUB_STEP_SUMMARY
+
+      - *check_private
+
+      - name: Save bounded ordinary App QA evidence
+        if: always() && steps.privacy.outputs.confirmed == 'true' && env.EVIDENCE_FOLDER != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-ordinary-app-evidence
+          path: |
+            ${{ env.EVIDENCE_FOLDER }}/BUILD.txt
+            ${{ env.EVIDENCE_FOLDER }}/TEST-SUMMARY.txt
+            ${{ env.EVIDENCE_FOLDER }}/tests-app-ordinary/**/*.trx
+            ${{ env.EVIDENCE_FOLDER }}/tests-app-ordinary/**/Sequence_*.xml
+          if-no-files-found: warn
           retention-days: 1
