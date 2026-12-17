@@ -16,7 +16,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      CANDIDATE_COMMIT: 'ca541ab9ed9d2bdfded0e47df4e4f3e34d140645'
+      CANDIDATE_COMMIT: '179d364ee848db89e9f42f145d0c21bcd717deb1'
       UPSTREAM_COMMIT: c85d7a8846fbca556c258a0f047dd044bc5fd525
       BASELINE_URL: https://github.com/KnifeLemon/Filee/releases/download/v2.6.0/Filee-2.6.0-win-Portable.zip
       BASELINE_SHA256: 2ef292df94144f5951c81c5f8c1f8bb801a23f6b1ca04d5ec5c74f82c11d6d5f
@@ -241,17 +241,70 @@ jobs:
             "$($suite): $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
           }
 
-      - name: Test headless Avalonia UI
+      - name: Prepare test result verifier
+        run: |
+          $ErrorActionPreference = 'Stop'
+          @'
+          function Assert-AppSuite([string]$path, [string]$mode, [string[]]$mustPass) {
+            [xml]$trx = Get-Content -LiteralPath $path -Raw
+            $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
+            if (-not $c -or [int]$c.executed -le 0 -or [int]$c.passed -le 0 -or [int]$c.failed -ne 0) {
+              throw "App $mode suite did not pass a nonempty native test run."
+            }
+            $definitions = $trx.SelectNodes("//*[local-name()='UnitTest']")
+            $passed = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($result in $trx.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Passed']")) {
+              [void]$passed.Add([string]$result.testId)
+            }
+            foreach ($class in $mustPass) {
+              $classCount = @($definitions | Where-Object {
+                $method = $_.SelectSingleNode("*[local-name()='TestMethod']")
+                $method -and (([string]$method.className -split ',')[0].Trim() -ceq $class) -and $passed.Contains([string]$_.id)
+              }).Count
+              if ($classCount -eq 0) { throw "No passed $mode tests recorded for $class." }
+            }
+            "App $($mode): $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" |
+              Add-Content -LiteralPath (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
+          }
+          '@ | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'assert-app-suite.ps1')
+
+      - name: Test independently compiled Ferrilee candidate App policies
         working-directory: filee-source
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app'
-          dotnet test tests/Filee.App.Tests --no-build -c Release --blame-crash --blame-hang-timeout 5m --results-directory $testDir --logger 'trx;LogFileName=App.trx'
-          [xml]$trx = Get-Content -LiteralPath (Join-Path $testDir 'App.trx') -Raw
-          $c = $trx.SelectSingleNode("//*[local-name()='ResultSummary']/*[local-name()='Counters']")
-          if (-not $c -or [int]$c.executed -le 0) { throw 'No headless UI tests executed.' }
-          "App: $($c.executed) executed, $($c.passed) passed, $($c.notExecuted) not executed" | Add-Content (Join-Path $env:EVIDENCE_FOLDER 'TEST-SUMMARY.txt')
+          . (Join-Path $env:RUNNER_TEMP 'assert-app-suite.ps1')
+          # Use the existing candidate build. Its portable ZIP was already hashed and smoke-tested separately.
+          $candidateSuites = @(
+            'Filee.App.Tests.FerrileeCandidateUpdatesTests',
+            'Filee.App.Tests.DeferredToastTests',
+            'Filee.App.Tests.PortableModeUiTests'
+          )
+          $filter = ($candidateSuites | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'
+          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app-candidate'
+          dotnet test tests/Filee.App.Tests --no-build -c Release --blame-crash --blame-hang-timeout 5m --filter $filter --results-directory $testDir --logger 'trx;LogFileName=App-Candidate.trx'
+          Assert-AppSuite (Join-Path $testDir 'App-Candidate.trx') 'candidate' $candidateSuites
+
+      - name: Test full headless Avalonia suite in ordinary Filee mode
+        working-directory: filee-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          . (Join-Path $env:RUNNER_TEMP 'assert-app-suite.ps1')
+          # Original updater tests are only meaningful with the original updater explicitly present.
+          # The isolated root separates bin+obj including every ProjectReference; no candidate binary is overwritten.
+          $ordinaryArtifacts = Join-Path $PWD.Path 'build/.cache/ferrilee-ci-ordinary-app'
+          if (Test-Path -LiteralPath $ordinaryArtifacts) { throw 'Ordinary mode requires a fresh artifacts directory.' }
+          $project = 'tests/Filee.App.Tests/Filee.App.Tests.csproj'
+          dotnet build $project -c Release -m:2 -nr:false --artifacts-path $ordinaryArtifacts -p:FerrileeCandidate=false -p:FileeRelease=false
+          $testDir = Join-Path $env:EVIDENCE_FOLDER 'tests-app-ordinary'
+          dotnet test $project --no-build -c Release --artifacts-path $ordinaryArtifacts --blame-crash --blame-hang-timeout 5m --results-directory $testDir --logger 'trx;LogFileName=App-Ordinary.trx'
+          Assert-AppSuite (Join-Path $testDir 'App-Ordinary.trx') 'ordinary' @(
+            'Filee.App.Tests.UpdateServiceTests',
+            'Filee.App.Tests.UpdateServiceSignatureTests',
+            'Filee.App.Tests.UpdateServiceMirrorTests',
+            'Filee.App.Tests.PortableModeUiTests'
+          )
 
       - name: Native desktop Settings and graceful exit smoke
         timeout-minutes: 4
